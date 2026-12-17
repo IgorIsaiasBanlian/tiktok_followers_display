@@ -1,0 +1,1669 @@
+/*
+  TikTok Followers Display
+  Contador de seguidores do TikTok em até dois displays redondos GC9A01 (240x240), controlado por
+  Bluetooth LE a partir de uma página Web (Web Bluetooth) hospedada, por exemplo, no GitHub Pages.
+  O ESP32 usa o Wi-Fi só para buscar o número de seguidores; toda a configuração é feita por Bluetooth.
+
+  Autoria: Igor Isaias Banlian, com a ajuda do Claude Sonnet 5.5 (Anthropic).
+
+  Copyright (C) 2026 Igor Isaias Banlian
+  SPDX-License-Identifier: GPL-3.0-only
+
+  This program is free software: you can redistribute it and/or modify
+  it under the terms of the GNU General Public License as published by
+  the Free Software Foundation, version 3 of the License.
+
+  This program is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  GNU General Public License for more details.
+
+  You should have received a copy of the GNU General Public License
+  along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+  Hardware alvo: placa "LL-CARDIS-M V1.1" (ESP32-D0WD-V3, 16 MB de flash, 8 MB de PSRAM) com dois
+  displays redondos "LL-CARDIS-D V1.1" (GC9A01, 240x240). Mapa de pinos (extraído do firmware original):
+      SCK = GPIO14   MOSI = GPIO15   DC = GPIO26   RST = GPIO2   CS do display 1 = GPIO27
+  CS do display 2: por padrão os dois displays estão em paralelo (mesmo CS) e mostram a MESMA imagem.
+  Para controlá-los de forma independente é preciso separar o CS de um deles (veja o README) e ligá-lo
+  a um GPIO livre (padrão: GPIO13, que se supõe ser o pad "P20" da placa: CONFIRA COM O MULTÍMETRO).
+  O GPIO do CS do display 2 também pode ser escolhido pela página.
+
+  Bibliotecas necessárias (Gerenciador de Bibliotecas):
+    - "LovyanGFX"        (lovyan03)
+    - "NimBLE-Arduino"   (h2zero), versão 2.x
+  (WiFi, HTTPClient, WiFiClientSecure, Preferences e LittleFS já vêm com o suporte ao ESP32.)
+
+  Configuração da placa na Arduino IDE:
+    Placa: "ESP32 Dev Module"
+    Flash Size: "16MB (128Mb)"
+    PSRAM: "Enabled"   (o programa funciona sem, mas a PSRAM deixa a memória bem mais folgada)
+    Partition Scheme: "Default (6.25MB APP/3.43MB SPIFFS)"  (qualquer esquema que tenha uma partição "SPIFFS"; ela
+                      guarda as imagens, que são gravadas como arquivos LittleFS. Esquemas "FATFS" NÃO servem)
+    Upload Speed: 460800 ou menos
+
+  Como usar:
+    1) Grave o código (veja no README como colocar a placa em modo de gravação).
+    2) Abra a página do projeto (pasta "docs", publicada no GitHub Pages) no Chrome ou no Edge,
+       toque em "Conectar por Bluetooth" e escolha "TikTok-Display".
+    3) Login de fábrica: usuário "admin" / senha "mudar123" (troque na própria página, aba "Dispositivo").
+       Esqueceu a senha? Coloque RESET_AUTH_ON_BOOT em 1, grave, entre com o login de fábrica, troque a senha
+       e volte para 0.
+
+  SOBRE A FONTE DOS DADOS: o TikTok não oferece uma API gratuita e aberta para o número de seguidores. Por
+  padrão o programa lê a página pública do perfil (o número vem embutido nela em JSON). Isso depende do
+  TikTok servir essa página ao ESP32 e pode parar de funcionar a qualquer momento. Por isso existe também a
+  fonte "URL personalizada" (qualquer endereço que devolva um JSON com o número) e o modo manual.
+*/
+
+#define LGFX_USE_V1
+#include <LovyanGFX.hpp>
+#include <NimBLEDevice.h>
+#include <WiFi.h>
+#include <WiFiClient.h>
+#include <WiFiClientSecure.h>
+#include <HTTPClient.h>
+#include <Preferences.h>
+#include <LittleFS.h>
+#include <esp_random.h>
+#include <esp_system.h>
+#include <esp_heap_caps.h>
+#include <mbedtls/md.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
+#include <freertos/semphr.h>
+#include <stddef.h>
+#include <math.h>
+
+// ====================== CONFIGURAÇÕES ======================
+#define FW_VERSION        "1.0.0"
+#define PROTOCOL_VERSION  1
+
+// ----- Pinos dos displays (placa LL-CARDIS-M V1.1) -----
+#define PIN_SCK      14
+#define PIN_MOSI     15
+#define PIN_DC       26
+#define PIN_RST       2
+#define PIN_CS_A     27        // display 1
+#ifndef DEFAULT_CS_B
+#define DEFAULT_CS_B 13        // display 2 (padrão da 1ª vez; depois vale o que for escolhido na página). -1 = em paralelo com o 1
+#endif
+#define SPI_FREQ_HZ  30000000  // o firmware original usava 30 MHz. Se a imagem falhar, tente 20000000
+#define PANEL_INVERT     true  // o GC9A01 normalmente precisa de inversão de cores
+#define PANEL_RGB_ORDER  false // se vermelho e azul aparecerem trocados, mude para true
+
+// ----- Bluetooth -----
+#ifndef BLE_NAME
+#define BLE_NAME "TikTok-Display"       // nome de fábrica (a página permite trocar; 1 a 20 bytes)
+#endif
+#define BLE_TX_DBM            9         // -12, -6, 0, 3, 9, 15 ou 18
+#define BLE_CONN_MIN_INTERVAL 12        // em unidades de 1,25 ms (12 = 15 ms)
+#define BLE_CONN_MAX_INTERVAL 24
+#define BLE_MAX_CLIENTS       3         // 1 a 3
+#define BLE_AUTH_TIMEOUT_MS   120000UL  // quem conecta e não faz login é desconectado depois disto
+
+// ----- Login (desafio-resposta, a senha nunca trafega) -----
+#define AUTH_DEFAULT_USER  "admin"      // login de FÁBRICA (a página permite trocar)
+#define AUTH_DEFAULT_PASS  "mudar123"
+#define RESET_AUTH_ON_BOOT 0            // 1 = volta ao login de fábrica no próximo boot
+
+// ----- Dados -----
+#define MIN_INTERVAL_S      15          // menor intervalo de atualização aceito (segundos). Não abuse: o TikTok pode bloquear
+#define DEFAULT_INTERVAL_S  300
+#define NUM_SLOTS           4           // imagens guardadas na memória flash (cada uma de até 240x240)
+#define HTTP_TIMEOUT_MS     12000
+#define MAX_PAGE_BYTES      3500000UL   // desiste de procurar o número depois deste tamanho de resposta
+// Navegador "de verdade": o TikTok costuma recusar clientes sem User-Agent de navegador.
+#define HTTP_USER_AGENT "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+// ===========================================================
+
+// ---------------------------- Utilidades ----------------------------
+static const char HEXD[] = "0123456789abcdef";
+static int hexVal(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return -1;
+}
+static void toHex(const uint8_t* in, size_t n, char* out) {
+  for (size_t i = 0; i < n; i++) { out[i * 2] = HEXD[in[i] >> 4]; out[i * 2 + 1] = HEXD[in[i] & 15]; }
+  out[n * 2] = 0;
+}
+static bool fromHex(const char* in, uint8_t* out, size_t n) {
+  if (strlen(in) != n * 2) return false;
+  for (size_t i = 0; i < n; i++) {
+    int a = hexVal(in[i * 2]), b = hexVal(in[i * 2 + 1]);
+    if (a < 0 || b < 0) return false;
+    out[i] = (uint8_t)((a << 4) | b);
+  }
+  return true;
+}
+static String textToHex(const char* s) {
+  String o;
+  size_t n = strlen(s);
+  o.reserve(n * 2);
+  for (size_t i = 0; i < n; i++) { uint8_t b = (uint8_t)s[i]; o += HEXD[b >> 4]; o += HEXD[b & 15]; }
+  return o;
+}
+// Texto em hexadecimal -> buffer com terminador. Devolve false se for inválido ou não couber.
+static bool hexToText(const String& hex, char* out, size_t cap) {
+  size_t n = hex.length();
+  if ((n & 1) || n / 2 >= cap) return false;
+  for (size_t i = 0; i < n / 2; i++) {
+    int a = hexVal(hex[i * 2]), b = hexVal(hex[i * 2 + 1]);
+    if (a < 0 || b < 0) return false;
+    out[i] = (char)((a << 4) | b);
+    if (out[i] == 0) return false;
+  }
+  out[n / 2] = 0;
+  return true;
+}
+// true se o texto é um inteiro de até 10 dígitos, com "-" opcional na frente
+static long long toLL(const String& s) { return strtoll(s.c_str(), nullptr, 10); }
+static bool intText(const String& t) {
+  int n = (int)t.length(), i = 0;
+  if (n > 0 && t[0] == '-') i = 1;
+  if (n - i < 1 || n - i > 10) return false;
+  for (; i < n; i++) if (t[i] < '0' || t[i] > '9') return false;
+  return true;
+}
+static String argGet(const String& args, const char* key) {
+  int start = 0;
+  size_t kl = strlen(key);
+  while (start < (int)args.length()) {
+    int amp = args.indexOf('&', start);
+    if (amp < 0) amp = args.length();
+    if (amp - start > (int)kl && args.startsWith(key, start) && args[start + kl] == '=') return args.substring(start + kl + 1, amp);
+    start = amp + 1;
+  }
+  return String();
+}
+static void* psAlloc(size_t n) {
+  void* p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
+  if (!p) p = malloc(n);
+  return p;
+}
+
+// ---------------------------- Configuração geral (salva na flash) ----------------------------
+#define CFG_VER 1
+struct Cfg {
+  uint8_t  ver;
+  uint8_t  src;        // 0 = página pública do TikTok, 1 = URL personalizada, 2 = valor manual (teste)
+  uint8_t  mode;       // 0 = os dois displays iguais, 1 = cada um com a sua configuração
+  int8_t   cs2;        // GPIO do CS do display 2 (-1 = em paralelo com o display 1)
+  uint8_t  bri;        // brilho em software, 10-100 %
+  uint8_t  num;        // 0 sem separador, 1 "12.345", 2 "12,345", 3 "12 345"
+  uint8_t  cmp;        // 0 completo, 1 "12.3K", 2 "12,3 mil"
+  uint8_t  anim;       // 1 = contagem animada quando o número muda
+  uint8_t  wen;        // 1 = Wi-Fi ligado
+  uint32_t iv;         // intervalo entre atualizações, em segundos
+  uint32_t man;        // valor manual
+  char     user[25];   // "@" do perfil, sem o "@"
+  char     url[121];   // modelo de URL, com {u} no lugar do usuário
+  char     key[25];    // chave do JSON que contém o número
+} cfg;
+
+static const int8_t CS2_OPTIONS[] = {4, 5, 13, 18, 21, 22, 23, 25, 33};
+static bool cs2Allowed(int p) {
+  if (p == -1) return true;
+  for (size_t i = 0; i < sizeof(CS2_OPTIONS); i++) if (CS2_OPTIONS[i] == p) return true;
+  return false;
+}
+static void cfgDefaults() {
+  memset(&cfg, 0, sizeof cfg);
+  cfg.ver = CFG_VER; cfg.src = 0; cfg.mode = 0; cfg.cs2 = DEFAULT_CS_B; cfg.bri = 100;
+  cfg.num = 1; cfg.cmp = 0; cfg.anim = 1; cfg.wen = 1; cfg.iv = DEFAULT_INTERVAL_S; cfg.man = 12345;
+  strcpy(cfg.key, "followerCount");
+  strcpy(cfg.url, "https://example.com/api/{u}");
+}
+static Preferences prefs;
+static void cfgLoad() {
+  cfgDefaults();
+  prefs.begin("tkcfg", false);
+  Cfg t;
+  if (prefs.getBytesLength("g") == sizeof(Cfg) && prefs.getBytes("g", &t, sizeof t) == sizeof t && t.ver == CFG_VER) {
+    cfg = t;
+    cfg.user[24] = 0; cfg.url[120] = 0; cfg.key[24] = 0;
+    if (!cs2Allowed(cfg.cs2)) cfg.cs2 = -1;
+    if (cfg.iv < MIN_INTERVAL_S || cfg.iv > 86400) cfg.iv = DEFAULT_INTERVAL_S;
+    if (cfg.bri < 10 || cfg.bri > 100) cfg.bri = 100;
+  }
+  prefs.end();
+}
+static void cfgSave() {
+  prefs.begin("tkcfg", false);
+  prefs.putBytes("g", &cfg, sizeof cfg);
+  prefs.end();
+}
+
+// ---------------------------- Configuração de cada display ----------------------------
+// A tabela FIELDS (mais abaixo) liga cada chave curta usada na página a um campo desta estrutura.
+struct TxtCfg { uint8_t en, f, s, m; uint32_t c; int16_t x, y; char t[25]; };
+#define DISP_VER 1
+struct DispCfg {
+  uint8_t  ver;
+  uint8_t  bgm, bgi, rot, sh;           // fundo, imagem de fundo, rotação, sombra do texto
+  uint8_t  rg, rgw, rg2, ar, arw;       // anel, espessura, anel fino, barra de meta, espessura
+  uint8_t  ic, ics, icz;                // ícone: tipo, imagem, tamanho
+  int16_t  icx, icy;
+  uint32_t c1, c2, rgc, rg2c, arg, arc, art, icc, shc;
+  TxtCfg   n, l, u, t;                  // número, rótulo, usuário, texto livre
+} dcfg[2];
+
+// Fontes (a ordem precisa bater com a lista da página). Se o compilador reclamar de alguma, apague a linha
+// e ajuste NUM_FONTS (e a lista da página).
+#define NUM_FONTS 14
+static const lgfx::IFont* FONTS[NUM_FONTS] = {
+  &lgfx::fonts::Font7,               // 0  7 segmentos (só dígitos)
+  &lgfx::fonts::Font8,               // 1  dígitos grandes (só dígitos)
+  &lgfx::fonts::FreeSansBold24pt7b,  // 2
+  &lgfx::fonts::FreeSans24pt7b,      // 3
+  &lgfx::fonts::FreeSerifBold24pt7b, // 4
+  &lgfx::fonts::FreeMonoBold24pt7b,  // 5
+  &lgfx::fonts::DejaVu24,            // 6
+  &lgfx::fonts::DejaVu40,            // 7
+  &lgfx::fonts::Orbitron_Light_32,   // 8
+  &lgfx::fonts::Roboto_Thin_24,      // 9
+  &lgfx::fonts::Satisfy_24,          // 10
+  &lgfx::fonts::Yellowtail_32,       // 11
+  &lgfx::fonts::Font4,               // 12
+  &lgfx::fonts::Font2,               // 13
+};
+#define NUMERIC_FONT(i) ((i) <= 1)
+
+enum FT : uint8_t { F_U8, F_I16, F_U32, F_RGB, F_STR };
+struct Field { const char* key; FT type; uint16_t off; int32_t mn, mx; uint8_t len; };
+#define OFF(m) ((uint16_t)offsetof(DispCfg, m))
+#define TXT_FIELDS(P, m) \
+  {P "e", F_U8,  OFF(m.en), 0, 1, 0},               {P "f", F_U8,  OFF(m.f), 0, NUM_FONTS - 1, 0}, \
+  {P "s", F_U8,  OFF(m.s),  3, 60, 0},              {P "c", F_RGB, OFF(m.c), 0, 0, 0}, \
+  {P "x", F_I16, OFF(m.x),  -120, 120, 0},          {P "y", F_I16, OFF(m.y), -120, 120, 0}
+static const Field FIELDS[] = {
+  {"bgm", F_U8, OFF(bgm), 0, 4, 0},  {"bgi", F_U8, OFF(bgi), 0, NUM_SLOTS, 0}, {"rot", F_U8, OFF(rot), 0, 3, 0},
+  {"c1", F_RGB, OFF(c1), 0, 0, 0},   {"c2", F_RGB, OFF(c2), 0, 0, 0},
+  {"sh", F_U8, OFF(sh), 0, 1, 0},    {"shc", F_RGB, OFF(shc), 0, 0, 0},
+  {"rg", F_U8, OFF(rg), 0, 1, 0},    {"rgw", F_U8, OFF(rgw), 1, 20, 0},  {"rgc", F_RGB, OFF(rgc), 0, 0, 0},
+  {"rg2", F_U8, OFF(rg2), 0, 1, 0},  {"rg2c", F_RGB, OFF(rg2c), 0, 0, 0},
+  {"ar", F_U8, OFF(ar), 0, 1, 0},    {"arw", F_U8, OFF(arw), 2, 24, 0},  {"arg", F_U32, OFF(arg), 1, 2000000000, 0},
+  {"arc", F_RGB, OFF(arc), 0, 0, 0}, {"art", F_RGB, OFF(art), 0, 0, 0},
+  {"ic", F_U8, OFF(ic), 0, 5, 0},    {"ics", F_U8, OFF(ics), 1, NUM_SLOTS, 0}, {"icz", F_U8, OFF(icz), 16, 140, 0},
+  {"icc", F_RGB, OFF(icc), 0, 0, 0}, {"icx", F_I16, OFF(icx), -120, 120, 0}, {"icy", F_I16, OFF(icy), -120, 120, 0},
+  TXT_FIELDS("n", n), TXT_FIELDS("l", l), TXT_FIELDS("u", u), TXT_FIELDS("t", t),
+  {"um", F_U8, OFF(u.m), 0, 1, 0},
+  {"lt", F_STR, OFF(l.t), 0, 0, 24}, {"tt", F_STR, OFF(t.t), 0, 0, 24},
+};
+static const size_t NFIELDS = sizeof(FIELDS) / sizeof(FIELDS[0]);
+
+static void txtSet(TxtCfg& t, uint8_t en, uint8_t f, uint8_t s, uint32_t c, int x, int y, const char* txt) {
+  memset(&t, 0, sizeof t);
+  t.en = en; t.f = f; t.s = s; t.c = c; t.x = (int16_t)x; t.y = (int16_t)y;
+  strncpy(t.t, txt, sizeof(t.t) - 1);
+}
+static void dispDefaults(DispCfg& d) {
+  memset(&d, 0, sizeof d);
+  d.ver = DISP_VER;
+  d.bgm = 4; d.c1 = 0x20203A; d.c2 = 0x050508; d.bgi = 0; d.rot = 0; d.sh = 1; d.shc = 0x000000;
+  d.rg = 1; d.rgw = 4; d.rgc = 0x25F4EE; d.rg2 = 1; d.rg2c = 0xFE2C55;
+  d.ar = 0; d.arw = 8; d.arg = 1000; d.arc = 0x25F4EE; d.art = 0x22222E;
+  d.ic = 2; d.ics = 1; d.icz = 56; d.icc = 0xFFFFFF; d.icx = 0; d.icy = -62;
+  txtSet(d.n, 1, 2, 14, 0xFFFFFF, 0, 8, "");
+  txtSet(d.l, 1, 3, 6, 0xB8B8C8, 0, 46, "seguidores");
+  txtSet(d.u, 1, 2, 6, 0x25F4EE, 0, 76, "");
+  txtSet(d.t, 0, 3, 7, 0xFFFFFF, 0, -92, "");
+}
+static void dispLoad(int i) {
+  dispDefaults(dcfg[i]);
+  char ns[8];
+  snprintf(ns, sizeof ns, "tkd%d", i);
+  prefs.begin(ns, false);
+  DispCfg t;
+  if (prefs.getBytesLength("d") == sizeof(DispCfg) && prefs.getBytes("d", &t, sizeof t) == sizeof t && t.ver == DISP_VER) {
+    dcfg[i] = t;
+    dcfg[i].l.t[24] = 0; dcfg[i].t.t[24] = 0;
+  }
+  prefs.end();
+}
+static void dispSave(int i) {
+  char ns[8];
+  snprintf(ns, sizeof ns, "tkd%d", i);
+  prefs.begin(ns, false);
+  prefs.putBytes("d", &dcfg[i], sizeof(DispCfg));
+  prefs.end();
+}
+// Aplica "chave=valor" a um display. Devolve true se a chave existe e o valor é válido.
+static bool dispApply(int d, const String& k, const String& v) {
+  for (size_t i = 0; i < NFIELDS; i++) {
+    const Field& f = FIELDS[i];
+    if (k != f.key) continue;
+    uint8_t* base = (uint8_t*)&dcfg[d] + f.off;
+    if (f.type == F_STR) {
+      char tmp[32];
+      if (v.length() == 0) { memset(base, 0, f.len + 1); return true; }
+      if (!hexToText(v, tmp, f.len + 1)) return false;
+      memset(base, 0, f.len + 1);
+      strcpy((char*)base, tmp);
+      return true;
+    }
+    if (f.type == F_RGB) {
+      if (v.length() != 6) return false;
+      uint32_t c = 0;
+      for (int j = 0; j < 6; j++) { int h = hexVal(v[j]); if (h < 0) return false; c = (c << 4) | (uint32_t)h; }
+      *(uint32_t*)base = c;
+      return true;
+    }
+    if (!intText(v)) return false;
+    long long x = toLL(v);
+    if (x < f.mn || x > f.mx) return false;
+    if (f.type == F_U8) *base = (uint8_t)x;
+    else if (f.type == F_I16) *(int16_t*)base = (int16_t)x;
+    else *(uint32_t*)base = (uint32_t)x;
+    return true;
+  }
+  return false;
+}
+static String dispJson(int d) {
+  String j = "{\"t\":\"disp\",\"d\":" + String(d) + ",\"v\":{";
+  for (size_t i = 0; i < NFIELDS; i++) {
+    const Field& f = FIELDS[i];
+    const uint8_t* p = (const uint8_t*)&dcfg[d] + f.off;
+    if (i) j += ",";
+    j += "\""; j += f.key; j += "\":";
+    if (f.type == F_STR) { j += "\""; j += textToHex((const char*)p); j += "\""; }
+    else if (f.type == F_RGB) { char b[8]; snprintf(b, sizeof b, "%06x", (unsigned)(*(const uint32_t*)p & 0xFFFFFF)); j += "\""; j += b; j += "\""; }
+    else if (f.type == F_U8) j += String((unsigned)*p);
+    else if (f.type == F_I16) j += String((int)*(const int16_t*)p);
+    else j += String((unsigned long)*(const uint32_t*)p);
+  }
+  j += "}}";
+  return j;
+}
+
+// ---------------------------- Imagens (guardadas em arquivos na flash) ----------------------------
+// Formato: 4 bytes (largura e altura, 16 bits cada, little-endian) + pixels RGB565 little-endian.
+// A cor 0xF81F (magenta) é transparente. A página converte e envia as imagens por Bluetooth.
+#define IMG_KEY 0xF81F
+struct Img { uint16_t w, h; uint16_t* px; };
+static Img imgs[NUM_SLOTS + 1];
+static bool fsOk = false;
+
+static void imgFree(int s) { if (imgs[s].px) { free(imgs[s].px); imgs[s].px = nullptr; } imgs[s].w = imgs[s].h = 0; }
+static void imgLoad(int s) {
+  imgFree(s);
+  if (!fsOk) return;
+  char path[16];
+  snprintf(path, sizeof path, "/img%d.bin", s);
+  File f = LittleFS.open(path, "r");
+  if (!f) return;
+  uint8_t hdr[4];
+  if (f.read(hdr, 4) != 4) { f.close(); return; }
+  uint16_t w = hdr[0] | (hdr[1] << 8), h = hdr[2] | (hdr[3] << 8);
+  size_t bytes = (size_t)w * h * 2;
+  if (w < 1 || h < 1 || w > 240 || h > 240 || (size_t)f.size() != bytes + 4) { f.close(); return; }
+  uint16_t* px = (uint16_t*)psAlloc(bytes);
+  if (px && f.read((uint8_t*)px, bytes) == bytes) { imgs[s].w = w; imgs[s].h = h; imgs[s].px = px; }
+  else if (px) free(px);
+  f.close();
+}
+
+// ---------------------------- Leitor do número de seguidores ----------------------------
+// ===== SCAN_BEGIN =====
+// Recebe a resposta aos pedaços e procura  "chave" : número   (o número pode vir entre aspas, como em
+// "followerCount":"123"). Não guarda a página: a do TikTok tem centenas de KB.
+class FollowScan : public Stream {
+public:
+  bool     found = false;
+  uint32_t value = 0;
+  uint32_t total = 0;
+  void begin(const char* key) {
+    snprintf(pat_, sizeof pat_, "\"%s\"", key);
+    plen_ = (uint8_t)strlen(pat_);
+    st_ = 0; mi_ = 0; acc_ = 0; quoted_ = false; found = false; value = 0; total = 0;
+  }
+  // Devolve false quando terminou (achou ou desistiu).
+  bool feed(uint8_t c) {
+    if (++total > MAX_PAGE_BYTES) return false;
+    switch (st_) {
+      case 0:                                   // procurando "chave"
+        if (c == (uint8_t)pat_[mi_]) { if (++mi_ == plen_) { st_ = 1; mi_ = 0; } }
+        else mi_ = (c == (uint8_t)pat_[0]) ? 1 : 0;
+        break;
+      case 1:                                   // espera ':'
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') break;
+        if (c == ':') { st_ = 2; quoted_ = false; } else { st_ = 0; mi_ = (c == (uint8_t)pat_[0]) ? 1 : 0; }
+        break;
+      case 2:                                   // espera o número (aspas opcionais)
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') break;
+        if (c == '"' && !quoted_) { quoted_ = true; break; }
+        if (c >= '0' && c <= '9') { acc_ = c - '0'; st_ = 3; } else { st_ = 0; mi_ = (c == (uint8_t)pat_[0]) ? 1 : 0; }
+        break;
+      default:                                  // lendo dígitos
+        if (c >= '0' && c <= '9') { acc_ = acc_ * 10 + (c - '0'); if (acc_ > 4000000000ULL) acc_ = 4000000000ULL; break; }
+        value = (uint32_t)acc_;
+        found = true;
+        return false;
+    }
+    return true;
+  }
+  size_t write(uint8_t c) override { return feed(c) ? 1 : 0; }
+  size_t write(const uint8_t* b, size_t n) override {
+    for (size_t i = 0; i < n; i++) if (!feed(b[i])) return i;   // devolver menos que n faz o HTTPClient parar
+    return n;
+  }
+  int available() override { return 0; }
+  int read() override { return -1; }
+  int peek() override { return -1; }
+private:
+  char     pat_[40];
+  uint8_t  plen_ = 0, st_ = 0, mi_ = 0;
+  uint64_t acc_ = 0;
+  bool     quoted_ = false;
+};
+// ===== SCAN_END =====
+
+// ---------------------------- Formatação do número ----------------------------
+// ===== FMT_BEGIN =====
+// num: 0 sem separador, 1 "12.345" (pt-BR), 2 "12,345", 3 "12 345".  cmp: 0 completo, 1 "12.3K", 2 "12,3 mil".
+// Os valores compactos são TRUNCADOS (não arredondados), como o TikTok faz.
+static void fmtNumber(uint32_t v, uint8_t num, uint8_t cmp, char* out, size_t cap) {
+  char dec = (num == 1 || cmp == 2) ? ',' : '.';
+  if (cmp != 0 && v >= 10000UL) {
+    double d; const char* suf;
+    if (v >= 1000000000UL) { d = v / 1e9; suf = (cmp == 1) ? "B" : " bi"; }
+    else if (v >= 1000000UL) { d = v / 1e6; suf = (cmp == 1) ? "M" : " mi"; }
+    else { d = v / 1e3; suf = (cmp == 1) ? "K" : " mil"; }
+    uint32_t t = (uint32_t)(d * 10.0 + 1e-6);          // uma casa, truncada
+    if (t % 10) snprintf(out, cap, "%u%c%u%s", (unsigned)(t / 10), dec, (unsigned)(t % 10), suf);
+    else        snprintf(out, cap, "%u%s", (unsigned)(t / 10), suf);
+    return;
+  }
+  char raw[16];
+  snprintf(raw, sizeof raw, "%lu", (unsigned long)v);
+  char sep = num == 1 ? '.' : (num == 2 ? ',' : (num == 3 ? ' ' : 0));
+  size_t n = strlen(raw), o = 0;
+  for (size_t i = 0; i < n && o + 2 < cap; i++) {
+    if (sep && i > 0 && (n - i) % 3 == 0) out[o++] = sep;
+    out[o++] = raw[i];
+  }
+  out[o] = 0;
+}
+// ===== FMT_END =====
+
+// ---------------------------- Estado da rede / dados ----------------------------
+static SemaphoreHandle_t cfgMux;
+static char     wifiSsid[33] = "";
+static char     wifiPass[64] = "";
+static volatile int      wifiSt = 0;          // 0 desligado, 1 sem rede configurada, 2 conectando, 3 conectado
+static volatile uint32_t follVal = 0;
+static volatile bool     follHave = false;
+static volatile uint32_t lastOkAt = 0;
+static volatile uint8_t  lastErr = 0;         // 0 nenhum, 1 sem Wi-Fi, 2 sem usuário/URL, 3 falha de rede, 4 erro HTTP, 5 número não encontrado, 6 pouca memória
+static volatile int      lastHttp = 0;
+static volatile uint32_t fetchOk = 0, fetchFail = 0;
+static volatile bool     fetchNow = true, wifiApply = true, scanReq = false;
+static volatile bool     statDirty = true;
+static volatile uint16_t scanHandle = 0;
+struct ScanRes { char ssid[33]; int8_t rssi; uint8_t enc; };
+static ScanRes scanList[12];
+static volatile int scanCount = -1;           // -1 nada pronto
+
+static void wifiLoad() {
+  prefs.begin("tkwifi", false);
+  String s = prefs.getString("s", ""), p = prefs.getString("p", "");
+  prefs.end();
+  strncpy(wifiSsid, s.c_str(), sizeof(wifiSsid) - 1);
+  strncpy(wifiPass, p.c_str(), sizeof(wifiPass) - 1);
+}
+static void wifiSave() {
+  prefs.begin("tkwifi", false);
+  prefs.putString("s", wifiSsid);
+  prefs.putString("p", wifiPass);
+  prefs.end();
+}
+
+// Faz uma busca. Devolve 0 se deu certo; senão, o código do erro (também guardado em lastErr).
+static int doFetch() {
+  char user[25], url[121], key[25];
+  uint8_t src;
+  xSemaphoreTake(cfgMux, portMAX_DELAY);
+  strcpy(user, cfg.user); strcpy(url, cfg.url); strcpy(key, cfg.key); src = cfg.src;
+  xSemaphoreGive(cfgMux);
+
+  auto fail = [&](uint8_t e) { lastErr = e; fetchFail++; statDirty = true; return (int)e; };
+  if (WiFi.status() != WL_CONNECTED) return fail(1);
+  String full;
+  if (src == 0) {
+    if (!user[0]) return fail(2);
+    full = String("https://www.tiktok.com/@") + user;
+    strcpy(key, "followerCount");
+  } else {
+    full = url;
+    full.replace("{u}", user);
+    if (!(full.startsWith("https://") || full.startsWith("http://"))) return fail(2);
+    if (!key[0]) strcpy(key, "followerCount");
+  }
+  if (ESP.getFreeHeap() < 60000) return fail(6);
+
+  WiFiClientSecure sec;
+  WiFiClient plain;
+  HTTPClient http;
+  bool https = full.startsWith("https://");
+  if (https) sec.setInsecure();       // sem validação do certificado (veja a seção de segurança do README)
+  http.setReuse(false);
+  http.setTimeout(HTTP_TIMEOUT_MS);
+  http.setUserAgent(HTTP_USER_AGENT);
+  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  http.setRedirectLimit(3);
+  bool began = https ? http.begin(sec, full) : http.begin(plain, full);
+  if (!began) return fail(3);
+  http.addHeader("Accept", "text/html,application/json,*/*;q=0.8");
+  http.addHeader("Accept-Language", "en-US,en;q=0.9");
+  http.addHeader("Accept-Encoding", "identity");
+  int code = http.GET();
+  lastHttp = code;
+  if (code <= 0) { http.end(); return fail(3); }
+  if (code != 200) { http.end(); return fail(4); }
+  static FollowScan scan;
+  scan.begin(key);
+  int r = http.writeToStream(&scan);
+  http.end();
+  if (scan.found) {
+    follVal = scan.value;
+    follHave = true;
+    lastOkAt = millis();
+    lastErr = 0;
+    fetchOk++;
+    statDirty = true;
+    return 0;
+  }
+  return fail(r < 0 ? 3 : 5);
+}
+
+static void netTask(void*) {
+  bool began = false;
+  uint32_t lastBegin = 0, nextFetchAt = 0;
+  for (;;) {
+    bool want, haveSsid;
+    uint32_t iv; uint8_t src;
+    xSemaphoreTake(cfgMux, portMAX_DELAY);
+    want = cfg.wen; haveSsid = wifiSsid[0] != 0; iv = cfg.iv; src = cfg.src;
+    xSemaphoreGive(cfgMux);
+
+    if (wifiApply) { wifiApply = false; began = false; if (WiFi.getMode() != WIFI_OFF) WiFi.disconnect(false); }
+    int prevSt = wifiSt;
+    if (!want || !haveSsid) {
+      if (WiFi.getMode() != WIFI_OFF) { WiFi.disconnect(true); WiFi.mode(WIFI_OFF); }
+      wifiSt = want ? 1 : 0;
+      began = false;
+    } else {
+      if (WiFi.getMode() != WIFI_STA) { WiFi.mode(WIFI_STA); WiFi.setAutoReconnect(true); WiFi.persistent(false); }
+      if (!began || (WiFi.status() != WL_CONNECTED && millis() - lastBegin > 30000UL)) {
+        WiFi.begin(wifiSsid, wifiPass);
+        began = true; lastBegin = millis();
+      }
+      wifiSt = (WiFi.status() == WL_CONNECTED) ? 3 : 2;
+    }
+    if (wifiSt != prevSt) statDirty = true;
+
+    if (scanReq) {                                    // busca de redes pedida pela página
+      scanReq = false;
+      bool wasOff = WiFi.getMode() == WIFI_OFF;
+      if (wasOff) WiFi.mode(WIFI_STA);
+      int n = WiFi.scanNetworks(false, false, false, 300);
+      int cnt = 0;
+      for (int i = 0; i < n && cnt < 12; i++) {       // a lista já vem ordenada pelo sinal
+        String s = WiFi.SSID(i);
+        if (s.length() == 0 || s.length() > 32) continue;
+        bool dup = false;
+        for (int k = 0; k < cnt; k++) if (s == scanList[k].ssid) dup = true;
+        if (dup) continue;
+        strcpy(scanList[cnt].ssid, s.c_str());
+        scanList[cnt].rssi = (int8_t)WiFi.RSSI(i);
+        scanList[cnt].enc = WiFi.encryptionType(i) != WIFI_AUTH_OPEN;
+        cnt++;
+      }
+      WiFi.scanDelete();
+      scanCount = cnt;
+      if (wasOff) WiFi.mode(WIFI_OFF);
+    }
+
+    if (wifiSt == 3 && src != 2) {
+      uint32_t now = millis();
+      if (fetchNow || (int32_t)(now - nextFetchAt) >= 0) {
+        fetchNow = false;
+        int r = doFetch();
+        uint32_t wait = iv * 1000UL;
+        if (r != 0 && wait > 45000UL) wait = 45000UL;  // falhou: tenta de novo mais cedo
+        nextFetchAt = millis() + wait;
+      }
+    } else if (fetchNow && src == 2) {
+      fetchNow = false;
+    }
+    vTaskDelay(pdMS_TO_TICKS(250));
+  }
+}
+
+// ---------------------------- Displays ----------------------------
+class LGFX_Disp : public lgfx::LGFX_Device {
+  lgfx::Panel_GC9A01 _panel;
+  lgfx::Bus_SPI      _bus;
+public:
+  LGFX_Disp(int cs, int rst) {
+    {
+      auto c = _bus.config();
+      c.spi_host = SPI3_HOST;
+      c.spi_mode = 0;
+      c.freq_write = SPI_FREQ_HZ;
+      c.freq_read = 16000000;
+      c.spi_3wire = true;
+      c.use_lock = true;
+      c.dma_channel = SPI_DMA_CH_AUTO;
+      c.pin_sclk = PIN_SCK;
+      c.pin_mosi = PIN_MOSI;
+      c.pin_miso = -1;
+      c.pin_dc = PIN_DC;
+      _bus.config(c);
+      _panel.setBus(&_bus);
+    }
+    {
+      auto c = _panel.config();
+      c.pin_cs = cs;
+      c.pin_rst = rst;
+      c.pin_busy = -1;
+      c.panel_width = 240;
+      c.panel_height = 240;
+      c.offset_x = 0;
+      c.offset_y = 0;
+      c.offset_rotation = 0;
+      c.readable = false;
+      c.invert = PANEL_INVERT;
+      c.rgb_order = PANEL_RGB_ORDER;
+      c.dlen_16bit = false;
+      c.bus_shared = true;       // dois displays no mesmo barramento
+      _panel.config(c);
+    }
+    setPanel(&_panel);
+  }
+};
+static LGFX_Disp lcdA(PIN_CS_A, PIN_RST);
+static LGFX_Disp* lcdB = nullptr;                // só existe se o CS do display 2 foi separado
+static lgfx::LGFX_Sprite canvas(&lcdA);
+static bool canvasOk = false;
+
+static uint8_t briLut[256];
+static void briUpdate() { for (int i = 0; i < 256; i++) briLut[i] = (uint8_t)(i * cfg.bri / 100); }
+// Aplica o brilho de software e devolve a cor no tipo que a biblioteca entende sem ambiguidade.
+static inline lgfx::rgb888_t C(uint32_t rgb) {
+  return lgfx::rgb888_t(briLut[(rgb >> 16) & 255], briLut[(rgb >> 8) & 255], briLut[rgb & 255]);
+}
+static inline uint32_t lerpRgb(uint32_t a, uint32_t b, int t /*0..256*/) {
+  int ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255;
+  int br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
+  return (uint32_t)(((ar + ((br - ar) * t >> 8)) << 16) | ((ag + ((bg - ag) * t >> 8)) << 8) | (ab + ((bb - ab) * t >> 8)));
+}
+
+static void drawBackground(const DispCfg& d) {
+  switch (d.bgm) {
+    case 0: canvas.fillScreen(C(d.c1)); break;
+    case 1: for (int y = 0; y < 240; y++) canvas.drawFastHLine(0, y, 240, C(lerpRgb(d.c1, d.c2, y * 256 / 239))); break;
+    case 2: for (int x = 0; x < 240; x++) canvas.drawFastVLine(x, 0, 240, C(lerpRgb(d.c1, d.c2, x * 256 / 239))); break;
+    case 3:
+      for (int y = 0; y < 240; y++) for (int x = 0; x < 240; x++) canvas.drawPixel(x, y, C(lerpRgb(d.c1, d.c2, (x + y) * 256 / 478)));
+      break;
+    default: {   // radial: cor 1 no centro, cor 2 nas bordas
+      static uint32_t lut[257];
+      for (int i = 0; i <= 256; i++) lut[i] = lerpRgb(d.c1, d.c2, i);
+      for (int y = 0; y < 240; y++) for (int x = 0; x < 240; x++) {
+        float dx = x - 119.5f, dy = y - 119.5f;
+        int t = (int)(sqrtf(dx * dx + dy * dy) * (256.0f / 120.0f));
+        if (t > 256) t = 256;
+        canvas.drawPixel(x, y, C(lut[t]));
+      }
+    }
+  }
+}
+static void blitImage(int slot, int x0, int y0) {
+  if (slot < 1 || slot > NUM_SLOTS || !imgs[slot].px) return;
+  const Img& im = imgs[slot];
+  for (int y = 0; y < im.h; y++) {
+    int yy = y0 + y;
+    if (yy < 0 || yy >= 240) continue;
+    const uint16_t* row = im.px + (size_t)y * im.w;
+    for (int x = 0; x < im.w; x++) {
+      int xx = x0 + x;
+      if (xx < 0 || xx >= 240) continue;
+      uint16_t p = row[x];
+      if (p == IMG_KEY) continue;
+      uint8_t r = (p >> 11) & 31, g = (p >> 5) & 63, b = p & 31;
+      canvas.drawPixel(xx, yy, C(((uint32_t)((r << 3) | (r >> 2)) << 16) | ((uint32_t)((g << 2) | (g >> 4)) << 8) | (uint32_t)((b << 3) | (b >> 2))));
+    }
+  }
+}
+static void fillRing(int r0, int r1, uint32_t col) {   // anel completo entre os raios r0 e r1
+  if (r1 <= r0) return;
+  canvas.fillArc(120, 120, r0, r1, 0, 180, C(col));
+  canvas.fillArc(120, 120, r0, r1, 180, 360, C(col));
+}
+static void drawIconVector(int kind, int cx, int cy, int s, uint32_t col) {
+  auto c = C(col);
+  switch (kind) {
+    case 2: {   // nota musical genérica
+      int hr = s * 17 / 100; if (hr < 2) hr = 2;
+      int hx = cx - s * 12 / 100, hy = cy + s * 30 / 100;
+      int sx = hx + hr - 1, top = cy - s * 40 / 100;
+      int sw = s * 8 / 100; if (sw < 2) sw = 2;
+      canvas.fillCircle(hx, hy, hr, c);
+      canvas.fillRect(sx - sw + 1, top, sw, hy - top, c);
+      canvas.fillTriangle(sx, top, sx + s * 36 / 100, top + s * 18 / 100, sx, top + s * 30 / 100, c);
+      break;
+    }
+    case 3: {   // coração
+      int r = s * 25 / 100; if (r < 2) r = 2;
+      canvas.fillCircle(cx - r * 95 / 100, cy - r * 35 / 100, r, c);
+      canvas.fillCircle(cx + r * 95 / 100, cy - r * 35 / 100, r, c);
+      canvas.fillTriangle(cx - r * 188 / 100, cy + r * 5 / 100, cx + r * 188 / 100, cy + r * 5 / 100, cx, cy + r * 190 / 100, c);
+      break;
+    }
+    case 4: {   // estrela
+      float R = s * 0.5f, r = R * 0.42f;
+      float px[10], py[10];
+      for (int i = 0; i < 10; i++) {
+        float a = -M_PI / 2 + i * M_PI / 5, rr = (i & 1) ? r : R;
+        px[i] = cx + cosf(a) * rr; py[i] = cy + sinf(a) * rr;
+      }
+      for (int i = 0; i < 10; i++) { int j = (i + 1) % 10; canvas.fillTriangle(cx, cy, (int)px[i], (int)py[i], (int)px[j], (int)py[j], c); }
+      break;
+    }
+    case 5: {   // pessoa
+      canvas.fillCircle(cx, cy - s * 22 / 100, s * 18 / 100, c);
+      canvas.fillArc(cx, cy + s * 48 / 100, 0, s * 38 / 100, 180, 360, c);
+      break;
+    }
+  }
+}
+static void drawText(const TxtCfg& t, const char* s, bool shadow, uint32_t shc) {
+  if (!t.en || !s[0]) return;
+  uint8_t f = t.f < NUM_FONTS ? t.f : 2;
+  char buf[40];
+  if (NUMERIC_FONT(f)) {                         // essas fontes só têm dígitos e alguns símbolos
+    size_t o = 0;
+    for (size_t i = 0; s[i] && o + 1 < sizeof buf; i++) if ((s[i] >= '0' && s[i] <= '9') || s[i] == '.' || s[i] == ':' || s[i] == '-') buf[o++] = s[i];
+    buf[o] = 0;
+    s = buf;
+    if (!s[0]) return;
+  }
+  canvas.setFont(FONTS[f]);
+  float sc = t.s / 10.0f;
+  canvas.setTextSize(sc);
+  canvas.setTextDatum(lgfx::middle_center);
+  float ay = fabsf((float)t.y) + canvas.fontHeight() / 2.0f;     // o texto precisa caber na corda do círculo
+  float chord = (ay < 116.0f) ? 2.0f * sqrtf(116.0f * 116.0f - ay * ay) : 40.0f;
+  int w = canvas.textWidth(s);
+  if (w > chord && w > 0) { sc *= chord / w; canvas.setTextSize(sc); }
+  int px = 120 + t.x, py = 120 + t.y;
+  if (shadow) { canvas.setTextColor(C(shc)); canvas.drawString(s, px + 2, py + 2); }
+  canvas.setTextColor(C(t.c));
+  canvas.drawString(s, px, py);
+}
+static void renderScene(const DispCfg& d, uint32_t value, bool have) {
+  briUpdate();
+  drawBackground(d);
+  if (d.bgi) blitImage(d.bgi, (240 - imgs[d.bgi].w) / 2, (240 - imgs[d.bgi].h) / 2);
+  int edge = 120;
+  if (d.rg)  { fillRing(edge - d.rgw, edge, d.rgc); edge -= d.rgw; }
+  if (d.rg2) { edge -= 2; fillRing(edge - 2, edge, d.rg2c); edge -= 2; }
+  if (d.ar) {
+    int out = edge - 3, in = out - d.arw;
+    if (in < 10) in = 10;
+    fillRing(in, out, d.art);
+    double p = have ? (double)value / (double)(d.arg ? d.arg : 1) : 0.0;
+    if (p > 1.0) p = 1.0;
+    float a1 = 270.0f + 360.0f * (float)p;
+    if (p >= 0.999) fillRing(in, out, d.arc);
+    else if (p > 0.0) {
+      if (a1 <= 360.0f) canvas.fillArc(120, 120, in, out, 270, a1, C(d.arc));
+      else { canvas.fillArc(120, 120, in, out, 270, 360, C(d.arc)); canvas.fillArc(120, 120, in, out, 0, a1 - 360.0f, C(d.arc)); }
+    }
+  }
+  if (d.ic == 1) { if (d.ics >= 1 && d.ics <= NUM_SLOTS && imgs[d.ics].px) blitImage(d.ics, 120 + d.icx - imgs[d.ics].w / 2, 120 + d.icy - imgs[d.ics].h / 2); }
+  else if (d.ic >= 2) drawIconVector(d.ic, 120 + d.icx, 120 + d.icy, d.icz, d.icc);
+
+  char num[24];
+  if (have) fmtNumber(value, cfg.num, cfg.cmp, num, sizeof num); else strcpy(num, "---");
+  char usr[32];
+  snprintf(usr, sizeof usr, d.u.m == 0 ? "@%s" : "%s", cfg.user);
+  if (!cfg.user[0]) usr[0] = 0;
+  drawText(d.n, num, d.sh, d.shc);
+  drawText(d.l, d.l.t, d.sh, d.shc);
+  drawText(d.u, usr, d.sh, d.shc);
+  drawText(d.t, d.t.t, d.sh, d.shc);
+}
+static bool needRender = true;
+static uint32_t shownTarget = 0, lastFrame = 0;
+static bool shownHave = false, animating = false;
+static float dispVal = 0, animFrom = 0;
+static uint32_t animStart = 0;
+
+static void renderAll(uint32_t value, bool have) {
+  if (!canvasOk) return;
+  bool same = (cfg.mode == 0);
+  renderScene(dcfg[0], value, have);
+  canvas.pushSprite(&lcdA, 0, 0);
+  if (lcdB) {
+    if (!same) renderScene(dcfg[1], value, have);
+    canvas.pushSprite(lcdB, 0, 0);
+  }
+}
+static void applyRotation() {
+  lcdA.setRotation(dcfg[0].rot);
+  if (lcdB) lcdB->setRotation((cfg.mode == 0 ? dcfg[0] : dcfg[1]).rot);
+}
+static void displaysInit() {
+  lcdA.init();
+  lcdA.fillScreen(0x000000u);
+  if (cfg.cs2 >= 0 && cfg.cs2 != PIN_CS_A) {
+    lcdB = new LGFX_Disp(cfg.cs2, -1);            // sem pino de reset próprio: o reset é compartilhado e já foi dado
+    lcdB->init();
+    lcdB->fillScreen(0x000000u);
+  }
+  canvas.setColorDepth(16);
+  canvas.setPsram(psramFound());
+  canvasOk = canvas.createSprite(240, 240) != nullptr;
+  applyRotation();
+}
+
+// ---------------------------- Autenticação (login por desafio-resposta) ----------------------------
+// Fluxo: a página pede um "nonce" (número aleatório de uso único) e a placa devolve também o "salt".
+// A página calcula K = derivarChave(salt, usuário, senha) e responde HMAC-SHA256(K, "auth|" + nonce).
+// A SENHA NUNCA TRAFEGA e a resposta não pode ser reaproveitada (o nonce vale uma vez só, 30 s).
+// No Bluetooth não há token de sessão: a autorização vale só para AQUELA conexão e acaba quando ela cai.
+#define NONCE_TTL_MS 30000UL
+#define KDF_ROUNDS   2000
+static void sha256(const uint8_t* d, size_t n, uint8_t out[32]) {
+  mbedtls_md(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), d, n, out);
+}
+static void hmacSha256(const uint8_t* key, size_t kl, const uint8_t* msg, size_t ml, uint8_t out[32]) {
+  mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), key, kl, msg, ml, out);
+}
+// Chave derivada: h = SHA256(salt ":" usuário ":" senha); depois (N-1) vezes h = SHA256(h || salt)
+// (o "salt" entra como o texto hexadecimal)
+static void deriveKey(const char* saltHex, const char* user, const char* pass, uint8_t out[32]) {
+  String msg = String(saltHex) + ":" + user + ":" + pass;
+  uint8_t h[32];
+  sha256((const uint8_t*)msg.c_str(), msg.length(), h);
+  size_t sl = strlen(saltHex);
+  uint8_t tmp[32 + 64];
+  for (int i = 1; i < KDF_ROUNDS; i++) {
+    memcpy(tmp, h, 32);
+    memcpy(tmp + 32, saltHex, sl);
+    sha256(tmp, 32 + sl, h);
+  }
+  memcpy(out, h, 32);
+}
+static bool constEq(const char* a, const char* b) {      // comparação em tempo constante
+  size_t la = strlen(a), lb = strlen(b);
+  uint8_t diff = (la != lb) ? 1 : 0;
+  for (size_t i = 0; i < lb; i++) diff |= (uint8_t)((i < la ? a[i] : 0) ^ b[i]);
+  return diff == 0;
+}
+
+static Preferences authPrefs;
+static String authUser;
+static char   authSalt[33];
+static char   authKeyHex[65];
+
+struct BleClient {
+  bool          used;
+  volatile bool authed;
+  uint16_t      handle;
+  uint32_t      since;
+  char          nonce[33];
+  uint32_t      nonceAt;
+};
+static BleClient clients[BLE_MAX_CLIENTS];
+static uint8_t  authFails = 0;
+static uint32_t lockUntil = 0;
+static bool     lockActive = false;
+
+static void randHexStr(char* out, size_t nBytes) {
+  uint8_t b[32];
+  esp_fill_random(b, nBytes);
+  toHex(b, nBytes, out);
+}
+static void authSave() {
+  authPrefs.begin("tkauth", false);
+  authPrefs.putString("user", authUser);
+  authPrefs.putString("salt", authSalt);
+  authPrefs.putString("key", authKeyHex);
+  authPrefs.end();
+}
+static void authFactoryReset() {
+  authUser = AUTH_DEFAULT_USER;
+  randHexStr(authSalt, 16);
+  uint8_t k[32];
+  deriveKey(authSalt, authUser.c_str(), AUTH_DEFAULT_PASS, k);
+  toHex(k, 32, authKeyHex);
+  authSave();
+}
+static void authLoad() {
+  authPrefs.begin("tkauth", false);
+#if RESET_AUTH_ON_BOOT
+  authPrefs.clear();
+#endif
+  authUser = authPrefs.getString("user", "");
+  String salt = authPrefs.getString("salt", "");
+  String key  = authPrefs.getString("key", "");
+  authPrefs.end();
+  uint8_t tmp[32];
+  if (authUser.length() == 0 || salt.length() != 32 || key.length() != 64 || !fromHex(key.c_str(), tmp, 32)) {
+    authFactoryReset();
+  } else {
+    strcpy(authSalt, salt.c_str());
+    strcpy(authKeyHex, key.c_str());
+  }
+}
+// Proteção contra tentativas em massa: 5 erros seguidos bloqueiam por 15 s, 30 s, 60 s... (máx. 5 min)
+static bool isLocked(uint32_t& waitSecs) {
+  if (!lockActive) return false;
+  int32_t left = (int32_t)(lockUntil - millis());
+  if (left <= 0) { lockActive = false; return false; }
+  waitSecs = (uint32_t)((left + 999) / 1000);
+  return true;
+}
+static void registerFail() {
+  if (authFails < 250) authFails++;
+  if (authFails >= 5) {
+    int sh = authFails - 5;
+    if (sh > 5) sh = 5;
+    uint32_t secs = 15UL << sh;
+    if (secs > 300) secs = 300;
+    lockUntil = millis() + secs * 1000UL;
+    lockActive = true;
+  }
+}
+static void nonceCreate(BleClient& c) { randHexStr(c.nonce, 16); c.nonceAt = millis(); }
+static bool nonceTake(BleClient& c, char* out) {
+  bool ok = c.nonce[0] && millis() - c.nonceAt <= NONCE_TTL_MS;
+  strcpy(out, c.nonce);
+  c.nonce[0] = 0;
+  return ok;
+}
+static bool checkMac(const uint8_t key[32], const String& msg, const String& respHex) {
+  uint8_t mac[32];
+  hmacSha256(key, 32, (const uint8_t*)msg.c_str(), msg.length(), mac);
+  char hex[65];
+  toHex(mac, 32, hex);
+  return constEq(hex, respHex.c_str());
+}
+static bool validUserName(const char* u) {
+  size_t l = strlen(u);
+  if (l < 1 || l > 24) return false;
+  for (size_t i = 0; i < l; i++) {
+    char c = u[i];
+    bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '@' || c == '-';
+    if (!ok) return false;
+  }
+  return true;
+}
+// Troca de usuário/senha: a página prova que sabe a senha ATUAL e manda a chave nova CIFRADA:
+//   c = chaveNova XOR HMAC(K, "key-enc|" + nonce)
+//   r = HMAC(K, "passwd|" + nonce + "|" + usuárioNovo + "|" + saltNovo + "|" + c)
+static const char* authChangePassword(BleClient& cl, const String& nu, const String& ns, const String& c, const String& r, uint32_t& wait) {
+  if (isLocked(wait)) return "locked";
+  char n[33];
+  if (!nonceTake(cl, n)) return "nonce";
+  uint8_t key[32];
+  if (!fromHex(authKeyHex, key, 32)) return "params";
+  if (!checkMac(key, String("passwd|") + n + "|" + nu + "|" + ns + "|" + c, r)) { registerFail(); isLocked(wait); return "creds"; }
+  uint8_t salt[16], enc[32], ks[32], nk[32];
+  if (!validUserName(nu.c_str()) || !fromHex(ns.c_str(), salt, 16) || !fromHex(c.c_str(), enc, 32)) return "params";
+  String m = String("key-enc|") + n;
+  hmacSha256(key, 32, (const uint8_t*)m.c_str(), m.length(), ks);
+  for (int i = 0; i < 32; i++) nk[i] = enc[i] ^ ks[i];
+  authFails = 0;
+  authUser = nu;
+  strncpy(authSalt, ns.c_str(), 32); authSalt[32] = 0;
+  toHex(nk, 32, authKeyHex);
+  authSave();
+  return nullptr;
+}
+// Senha do Wi-Fi: vem cifrada com um fluxo de chave derivado da chave do login e do nonce:
+//   ks = HMAC(K, "wifi-enc|" + nonce + "|0") || HMAC(K, "wifi-enc|" + nonce + "|1")      (64 bytes)
+//   c  = senha XOR ks      (até 63 bytes)
+//   r  = HMAC(K, "wifi|" + nonce + "|" + ssidHex + "|" + c + "|" + tamanho)
+static const char* wifiSetFromCommand(BleClient& cl, const String& args, uint32_t& wait) {
+  if (isLocked(wait)) return "locked";
+  char n[33];
+  if (!nonceTake(cl, n)) return "nonce";
+  uint8_t key[32];
+  if (!fromHex(authKeyHex, key, 32)) return "params";
+  String s = argGet(args, "s"), c = argGet(args, "c"), len = argGet(args, "n"), r = argGet(args, "r");
+  if (!checkMac(key, String("wifi|") + n + "|" + s + "|" + c + "|" + len, r)) { registerFail(); isLocked(wait); return "creds"; }
+  if (!intText(len)) return "params";
+  int pl = (int)len.toInt();
+  if (pl < 0 || pl > 63 || (int)c.length() != pl * 2) return "params";
+  char ssid[33];
+  if (!hexToText(s, ssid, sizeof ssid) || ssid[0] == 0) return "params";
+  uint8_t enc[64], ks[64], t1[32], t2[32];
+  if (pl > 0 && !fromHex(c.c_str(), enc, pl)) return "params";
+  String m0 = String("wifi-enc|") + n + "|0", m1 = String("wifi-enc|") + n + "|1";
+  hmacSha256(key, 32, (const uint8_t*)m0.c_str(), m0.length(), t1);
+  hmacSha256(key, 32, (const uint8_t*)m1.c_str(), m1.length(), t2);
+  memcpy(ks, t1, 32); memcpy(ks + 32, t2, 32);
+  authFails = 0;
+  xSemaphoreTake(cfgMux, portMAX_DELAY);
+  memset(wifiPass, 0, sizeof wifiPass);
+  for (int i = 0; i < pl; i++) wifiPass[i] = (char)(enc[i] ^ ks[i]);
+  strcpy(wifiSsid, ssid);
+  cfg.wen = 1;
+  xSemaphoreGive(cfgMux);
+  wifiSave();
+  cfgSave();
+  wifiApply = true;
+  fetchNow = true;
+  return nullptr;
+}
+
+// ---------------------------- Bluetooth LE (GATT) ----------------------------
+// Um serviço com três características (os UUIDs precisam ser iguais aos da página):
+//   CMD  página -> placa   texto "verbo chave=valor&chave=valor"  (escrita com resposta)
+//   EVT  placa  -> página  JSON terminado em '\n', dividido em pedaços do tamanho do MTU (notificação)
+//   IMG  página -> placa   4 bytes de posição (little-endian) + dados da imagem (escrita com resposta)
+#define UUID_SERVICE "7a3c0000-5e1d-4b8a-9c2f-6d4e8b1a30f5"
+#define UUID_CMD     "7a3c0001-5e1d-4b8a-9c2f-6d4e8b1a30f5"
+#define UUID_EVT     "7a3c0002-5e1d-4b8a-9c2f-6d4e8b1a30f5"
+#define UUID_IMG     "7a3c0003-5e1d-4b8a-9c2f-6d4e8b1a30f5"
+#define CMD_MAX_LEN  512
+
+static NimBLEServer*         bleServer = nullptr;
+static NimBLECharacteristic* chEvt = nullptr;
+static String                bleName = BLE_NAME;
+
+enum { Q_CONNECT = 0, Q_DISCONNECT = 1, Q_COMMAND = 2 };
+struct BleEvent { uint8_t type; uint16_t handle; char* data; };
+static QueueHandle_t bleQueue = nullptr;
+
+static BleClient* clientByHandle(uint16_t h) {
+  for (int i = 0; i < BLE_MAX_CLIENTS; i++) if (clients[i].used && clients[i].handle == h) return &clients[i];
+  return nullptr;
+}
+static void bleSend(uint16_t handle, const String& json) {
+  if (!chEvt) return;
+  String msg = "\n" + json + "\n";                  // o '\n' do começo isola restos de uma mensagem perdida
+  int mtu = bleServer->getPeerMTU(handle);
+  size_t chunk = mtu > 23 ? (size_t)(mtu - 3) : 20;
+  const uint8_t* p = (const uint8_t*)msg.c_str();
+  size_t left = msg.length();
+  while (left > 0) {
+    size_t n = left < chunk ? left : chunk;
+    int tries = 0;
+    while (!chEvt->notify(p, n, handle)) {          // fila do rádio cheia: espera um pouco
+      if (++tries > 40) return;
+      delay(5);
+    }
+    p += n;
+    left -= n;
+  }
+}
+static void sendClient(BleClient& c, const String& json) { bleSend(c.handle, json); }
+static void broadcast(const String& json, const BleClient* except = nullptr) {
+  for (int i = 0; i < BLE_MAX_CLIENTS; i++)
+    if (clients[i].used && clients[i].authed && &clients[i] != except) sendClient(clients[i], json);
+}
+
+// ----- Anúncio -----
+static bool advActive() {
+#if CONFIG_BT_NIMBLE_EXT_ADV
+  return ble_gap_ext_adv_active(0);
+#else
+  return ble_gap_adv_active();
+#endif
+}
+static void advStart() {
+#if CONFIG_BT_NIMBLE_EXT_ADV
+  NimBLEDevice::getAdvertising()->start(0);
+#else
+  NimBLEDevice::getAdvertising()->start();
+#endif
+}
+// O UUID do serviço vai no pacote principal e o nome na resposta de varredura (cada um tem 31 bytes).
+static void advSetup() {
+#if CONFIG_BT_NIMBLE_EXT_ADV
+  NimBLEExtAdvertisement adv, scan;
+  adv.setLegacyAdvertising(true);
+  adv.setConnectable(true);
+  adv.setScannable(true);
+  adv.setFlags(BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP);
+  adv.addServiceUUID(UUID_SERVICE);
+  scan.setLegacyAdvertising(true);
+  scan.setName(bleName.c_str());
+  NimBLEExtAdvertising* a = NimBLEDevice::getAdvertising();
+  a->stop();
+  a->setInstanceData(0, adv);
+  a->setScanResponseData(0, scan);
+#else
+  NimBLEAdvertisementData adv, scan;
+  adv.setFlags(BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP);
+  adv.addServiceUUID(NimBLEUUID(UUID_SERVICE));
+  scan.setName(bleName.c_str());
+  NimBLEAdvertising* a = NimBLEDevice::getAdvertising();
+  a->stop();
+  a->enableScanResponse(true);
+  a->setAdvertisementData(adv);
+  a->setScanResponseData(scan);
+#endif
+  advStart();
+}
+static bool validDeviceName(const String& s) {
+  if (s.length() < 1 || s.length() > 20) return false;
+  for (size_t i = 0; i < s.length(); i++) { uint8_t c = (uint8_t)s[i]; if (c < 32 || c == 127) return false; }
+  return true;
+}
+static void nameLoad() {
+  prefs.begin("tkble", false);
+  String n = prefs.getString("name", BLE_NAME);
+  prefs.end();
+  bleName = validDeviceName(n) ? n : String(BLE_NAME);
+}
+static bool nameSet(const String& hex) {
+  if (hex.length() < 2 || hex.length() > 40 || (hex.length() & 1)) return false;
+  char raw[24];
+  if (!hexToText(hex, raw, sizeof raw)) return false;
+  String n(raw);
+  if (!validDeviceName(n)) return false;
+  bleName = n;
+  prefs.begin("tkble", false);
+  prefs.putString("name", bleName);
+  prefs.end();
+  NimBLEDevice::setDeviceName(bleName.c_str());
+  advSetup();
+  return true;
+}
+
+// ----- Mensagens para a página -----
+static String cfgJson() {
+  String j = "{\"t\":\"cfg\",\"v\":" + String(PROTOCOL_VERSION) + ",\"fw\":\"" FW_VERSION "\",";
+  j += "\"u\":\"" + textToHex(cfg.user) + "\",\"src\":" + String(cfg.src) + ",";
+  j += "\"url\":\"" + textToHex(cfg.url) + "\",\"key\":\"" + textToHex(cfg.key) + "\",";
+  j += "\"iv\":" + String((unsigned long)cfg.iv) + ",\"miniv\":" + String(MIN_INTERVAL_S) + ",\"man\":" + String((unsigned long)cfg.man) + ",";
+  j += "\"mode\":" + String(cfg.mode) + ",\"cs2\":" + String((int)cfg.cs2) + ",\"bri\":" + String(cfg.bri) + ",";
+  j += "\"num\":" + String(cfg.num) + ",\"cmp\":" + String(cfg.cmp) + ",\"anim\":" + String(cfg.anim) + ",\"wen\":" + String(cfg.wen) + ",";
+  j += "\"ws\":\"" + textToHex(wifiSsid) + "\",\"wp\":" + String(wifiPass[0] ? 1 : 0) + ",\"csopt\":[";
+  for (size_t i = 0; i < sizeof(CS2_OPTIONS); i++) { if (i) j += ","; j += String((int)CS2_OPTIONS[i]); }
+  j += "],\"h\":\"" + textToHex(bleName.c_str()) + "\",\"fs\":" + String(fsOk ? 1 : 0) + ",\"nslots\":" + String(NUM_SLOTS) + "}";
+  return j;
+}
+static String statJson() {
+  uint32_t ago = follHave ? (millis() - lastOkAt) / 1000UL : 0;
+  String j = "{\"t\":\"stat\",\"w\":" + String(wifiSt) + ",\"ip\":\"";
+  j += (wifiSt == 3) ? WiFi.localIP().toString() : String("");
+  j += "\",\"rssi\":" + String(wifiSt == 3 ? WiFi.RSSI() : 0);
+  j += ",\"val\":" + String((unsigned long)follVal) + ",\"have\":" + String(follHave ? 1 : 0) + ",\"ago\":" + String((unsigned long)ago);
+  j += ",\"err\":" + String((int)lastErr) + ",\"http\":" + String((int)lastHttp);
+  j += ",\"ok\":" + String((unsigned long)fetchOk) + ",\"fail\":" + String((unsigned long)fetchFail);
+  j += ",\"heap\":" + String((unsigned long)ESP.getFreeHeap()) + ",\"psram\":" + String((unsigned long)ESP.getFreePsram());
+  j += ",\"up\":" + String((unsigned long)(millis() / 1000UL)) + ",\"im\":[";
+  for (int s = 1; s <= NUM_SLOTS; s++) { if (s > 1) j += ","; j += "[" + String(imgs[s].w) + "," + String(imgs[s].h) + "]"; }
+  j += "]}";
+  return j;
+}
+static void sendAll(BleClient& c) {
+  sendClient(c, cfgJson());
+  sendClient(c, dispJson(0));
+  sendClient(c, dispJson(1));
+  sendClient(c, statJson());
+}
+
+// ----- Envio de imagens -----
+static bool     upActive = false;
+static uint8_t  upSlot = 0;
+static uint16_t upW = 0, upH = 0;
+static uint8_t* upBuf = nullptr;
+static uint32_t upSize = 0, upLast = 0;
+static volatile uint32_t upRecv = 0;
+static volatile uint8_t  upErr = 0;
+static uint16_t upHandle = 0;
+
+static void upEnd(const char* err) {
+  bool was = upActive;
+  upActive = false;
+  if (upBuf) { free(upBuf); upBuf = nullptr; }
+  if (was && err) {
+    BleClient* c = clientByHandle(upHandle);
+    if (c) sendClient(*c, String("{\"t\":\"img\",\"st\":\"err\",\"err\":\"") + err + "\"}");
+  }
+}
+static void upBegin(BleClient& c, const String& args) {
+  auto fail = [&](const char* e) { sendClient(c, String("{\"t\":\"img\",\"st\":\"err\",\"err\":\"") + e + "\"}"); };
+  if (upActive) { fail("busy"); return; }
+  if (!fsOk) { fail("fs"); return; }
+  String s = argGet(args, "s"), w = argGet(args, "w"), h = argGet(args, "h");
+  if (!intText(s) || !intText(w) || !intText(h)) { fail("params"); return; }
+  int si = s.toInt(), wi = w.toInt(), hi = h.toInt();
+  if (si < 1 || si > NUM_SLOTS || wi < 1 || wi > 240 || hi < 1 || hi > 240) { fail("params"); return; }
+  upSize = (uint32_t)wi * hi * 2;
+  upBuf = (uint8_t*)psAlloc(upSize);
+  if (!upBuf) { fail("mem"); return; }
+  upSlot = si; upW = wi; upH = hi; upRecv = 0; upErr = 0; upLast = millis(); upHandle = c.handle; upActive = true;
+  int mtu = bleServer->getPeerMTU(c.handle);
+  int chunk = (mtu > 23 ? mtu - 3 : 20) - 4;       // 4 bytes são a posição
+  if (chunk > 500) chunk = 500;
+  sendClient(c, "{\"t\":\"img\",\"st\":\"ready\",\"chunk\":" + String(chunk) + "}");
+}
+// Chamada na tarefa do Bluetooth: só copia os bytes; quem grava na flash é o loop()
+static void upPacket(uint16_t handle, const uint8_t* d, size_t len) {
+  if (!upActive || handle != upHandle || len < 5) return;
+  uint32_t off = (uint32_t)d[0] | ((uint32_t)d[1] << 8) | ((uint32_t)d[2] << 16) | ((uint32_t)d[3] << 24);
+  size_t n = len - 4;
+  if (off != upRecv) { upErr = 1; return; }
+  if (off + n > upSize) { upErr = 2; return; }
+  memcpy(upBuf + off, d + 4, n);
+  upRecv = off + (uint32_t)n;
+  upLast = millis();
+}
+static void upTick() {
+  if (!upActive) return;
+  if (upErr) { upEnd(upErr == 1 ? "order" : "size"); return; }
+  if (millis() - upLast > 20000UL) { upEnd("timeout"); return; }
+  if (upRecv < upSize) return;
+  char path[16];
+  snprintf(path, sizeof path, "/img%d.bin", upSlot);
+  File f = LittleFS.open(path, "w");
+  bool ok = false;
+  if (f) {
+    uint8_t hdr[4] = {(uint8_t)(upW & 255), (uint8_t)(upW >> 8), (uint8_t)(upH & 255), (uint8_t)(upH >> 8)};
+    ok = f.write(hdr, 4) == 4 && f.write(upBuf, upSize) == upSize;
+    f.close();
+  }
+  if (!ok) { upEnd("write"); return; }
+  imgFree(upSlot);
+  imgs[upSlot].px = (uint16_t*)upBuf;               // o buffer vira a imagem em uso
+  imgs[upSlot].w = upW; imgs[upSlot].h = upH;
+  upBuf = nullptr;
+  upActive = false;
+  BleClient* c = clientByHandle(upHandle);
+  if (c) sendClient(*c, "{\"t\":\"img\",\"st\":\"done\",\"s\":" + String(upSlot) + "}");
+  statDirty = true;
+  needRender = true;
+}
+
+// ----- Comandos -----
+static bool     restartReq = false;
+static uint32_t restartAt = 0;
+static bool     dirtyCfg = false, dirtyDisp[2] = {false, false};
+static uint32_t lastChange = 0;
+static void markChange() { lastChange = millis(); needRender = true; }
+static void requestRestart() { restartReq = true; restartAt = millis() + 800; }
+
+// Aplica "chave=valor" da configuração geral. Devolve false se a chave ou o valor são inválidos.
+static bool cfgApply(const String& k, const String& v) {
+  char tmp[130];
+  xSemaphoreTake(cfgMux, portMAX_DELAY);
+  bool ok = true;
+  if (k == "u") {
+    if (hexToText(v, tmp, 26) || v.length() == 0) {
+      if (v.length() == 0) tmp[0] = 0;
+      const char* p = tmp[0] == '@' ? tmp + 1 : tmp;
+      bool good = strlen(p) <= 24;
+      for (const char* q = p; *q && good; q++) good = isalnum((unsigned char)*q) || *q == '_' || *q == '.';
+      if (good) { strcpy(cfg.user, p); fetchNow = true; follHave = false; } else ok = false;
+    } else ok = false;
+  } else if (k == "src") {
+    long x = intText(v) ? v.toInt() : -1;
+    if (x >= 0 && x <= 2) { cfg.src = (uint8_t)x; fetchNow = true; } else ok = false;
+  } else if (k == "url") {
+    if (v.length() == 0) cfg.url[0] = 0;
+    else if (hexToText(v, tmp, sizeof cfg.url) && (!strncmp(tmp, "https://", 8) || !strncmp(tmp, "http://", 7))) { strcpy(cfg.url, tmp); fetchNow = true; }
+    else ok = false;
+  } else if (k == "key") {
+    if (v.length() == 0) cfg.key[0] = 0;
+    else if (hexToText(v, tmp, sizeof cfg.key)) {
+      bool good = true;
+      for (const char* q = tmp; *q && good; q++) good = isalnum((unsigned char)*q) || *q == '_' || *q == '-' || *q == '.';
+      if (good) { strcpy(cfg.key, tmp); fetchNow = true; } else ok = false;
+    } else ok = false;
+  } else if (k == "iv") {
+    long x = intText(v) ? v.toInt() : -1;
+    if (x >= MIN_INTERVAL_S && x <= 86400) { cfg.iv = (uint32_t)x; fetchNow = true; } else ok = false;
+  } else if (k == "man") {
+    long long x = intText(v) ? toLL(v) : -1;
+    if (x >= 0 && x <= 2000000000LL) cfg.man = (uint32_t)x; else ok = false;
+  } else if (k == "mode") {
+    long x = intText(v) ? v.toInt() : -1;
+    if (x == 0 || x == 1) cfg.mode = (uint8_t)x; else ok = false;
+  } else if (k == "cs2") {
+    long x = intText(v) ? v.toInt() : -2;
+    if (x >= -1 && cs2Allowed((int)x)) { if (x != cfg.cs2) { cfg.cs2 = (int8_t)x; requestRestart(); } } else ok = false;
+  } else if (k == "bri") {
+    long x = intText(v) ? v.toInt() : -1;
+    if (x >= 10 && x <= 100) cfg.bri = (uint8_t)x; else ok = false;
+  } else if (k == "num") {
+    long x = intText(v) ? v.toInt() : -1;
+    if (x >= 0 && x <= 3) cfg.num = (uint8_t)x; else ok = false;
+  } else if (k == "cmp") {
+    long x = intText(v) ? v.toInt() : -1;
+    if (x >= 0 && x <= 2) cfg.cmp = (uint8_t)x; else ok = false;
+  } else if (k == "anim") {
+    long x = intText(v) ? v.toInt() : -1;
+    if (x == 0 || x == 1) cfg.anim = (uint8_t)x; else ok = false;
+  } else if (k == "wen") {
+    long x = intText(v) ? v.toInt() : -1;
+    if (x == 0 || x == 1) { cfg.wen = (uint8_t)x; wifiApply = true; fetchNow = true; } else ok = false;
+  } else ok = false;
+  xSemaphoreGive(cfgMux);
+  return ok;
+}
+// Percorre "k=v&k=v" e chama fn(chave, valor) para cada par
+template <typename F> static void forEachPair(const String& s, F fn) {
+  int start = 0;
+  while (start < (int)s.length()) {
+    int amp = s.indexOf('&', start);
+    if (amp < 0) amp = s.length();
+    String kv = s.substring(start, amp);
+    int eq = kv.indexOf('=');
+    if (eq > 0) fn(kv.substring(0, eq), kv.substring(eq + 1));
+    start = amp + 1;
+  }
+}
+
+static void handleCommand(BleClient& c, const String& line) {
+  int sp = line.indexOf(' ');
+  String verb = sp < 0 ? line : line.substring(0, sp);
+  String args = sp < 0 ? String() : line.substring(sp + 1);
+  uint32_t wait = 0;
+
+  // ----- Antes do login: só o desafio e a resposta -----
+  if (verb == "nonce") {
+    if (isLocked(wait)) { sendClient(c, "{\"t\":\"locked\",\"wait\":" + String(wait) + "}"); return; }
+    nonceCreate(c);
+    sendClient(c, String("{\"t\":\"nonce\",\"v\":") + PROTOCOL_VERSION + ",\"salt\":\"" + authSalt + "\",\"nonce\":\"" + c.nonce + "\"}");
+    return;
+  }
+  if (verb == "auth") {
+    if (isLocked(wait)) { sendClient(c, "{\"t\":\"auth\",\"ok\":0,\"wait\":" + String(wait) + "}"); return; }
+    char n[33];
+    if (!nonceTake(c, n)) { sendClient(c, "{\"t\":\"auth\",\"ok\":0,\"err\":\"nonce\"}"); return; }
+    uint8_t key[32];
+    bool userOk  = constEq(argGet(args, "u").c_str(), authUser.c_str());
+    bool proofOk = fromHex(authKeyHex, key, 32) && checkMac(key, String("auth|") + n, argGet(args, "r"));
+    if (userOk && proofOk) {
+      authFails = 0; lockActive = false;
+      c.authed = true;
+      sendClient(c, "{\"t\":\"auth\",\"ok\":1}");
+      sendAll(c);
+    } else {
+      registerFail();
+      isLocked(wait);
+      sendClient(c, "{\"t\":\"auth\",\"ok\":0,\"wait\":" + String(wait) + "}");
+    }
+    return;
+  }
+  if (!c.authed) { sendClient(c, "{\"t\":\"err\",\"err\":\"auth\"}"); return; }
+
+  // ----- Depois do login -----
+  if (upActive && (verb == "img" || verb == "imgdel" || verb == "passwd" || verb == "wifi")) {
+    sendClient(c, "{\"t\":\"" + verb + "\",\"ok\":0,\"err\":\"busy\"}");
+    return;
+  }
+  if (verb == "all") {
+    sendAll(c);
+  } else if (verb == "status") {
+    sendClient(c, statJson());
+  } else if (verb == "cfg") {
+    forEachPair(args, [&](const String& k, const String& v) { if (cfgApply(k, v)) dirtyCfg = true; });
+    markChange();
+    String j = cfgJson();
+    broadcast(j, &c);
+    sendClient(c, j);
+  } else if (verb == "disp") {
+    String ds = argGet(args, "d");
+    int d = (ds == "1") ? 1 : 0;
+    bool changed = false;
+    forEachPair(args, [&](const String& k, const String& v) { if (k != "d" && dispApply(d, k, v)) changed = true; });
+    if (changed) { dirtyDisp[d] = true; applyRotation(); markChange(); }
+    broadcast(dispJson(d), &c);
+  } else if (verb == "resetd") {
+    int d = argGet(args, "d") == "1" ? 1 : 0;
+    dispDefaults(dcfg[d]);
+    dirtyDisp[d] = true;
+    applyRotation();
+    markChange();
+    String j = dispJson(d);
+    broadcast(j, &c);
+    sendClient(c, j);
+  } else if (verb == "fetch") {
+    fetchNow = true;
+    sendClient(c, "{\"t\":\"fetch\",\"ok\":1}");
+  } else if (verb == "scan") {
+    scanHandle = c.handle;
+    scanCount = -1;
+    scanReq = true;
+  } else if (verb == "wifi") {
+    const char* err = wifiSetFromCommand(c, args, wait);
+    if (err) { sendClient(c, String("{\"t\":\"wifi\",\"ok\":0,\"err\":\"") + err + "\",\"wait\":" + String(wait) + "}"); return; }
+    sendClient(c, "{\"t\":\"wifi\",\"ok\":1}");
+    broadcast(cfgJson());
+  } else if (verb == "wifi_clear") {
+    xSemaphoreTake(cfgMux, portMAX_DELAY);
+    wifiSsid[0] = 0; wifiPass[0] = 0;
+    xSemaphoreGive(cfgMux);
+    wifiSave();
+    wifiApply = true;
+    follHave = false;
+    markChange();
+    String j = cfgJson();
+    broadcast(j, &c);
+    sendClient(c, j);
+  } else if (verb == "passwd") {
+    const char* err = authChangePassword(c, argGet(args, "nu"), argGet(args, "ns"), argGet(args, "c"), argGet(args, "r"), wait);
+    if (err) { sendClient(c, String("{\"t\":\"passwd\",\"ok\":0,\"err\":\"") + err + "\",\"wait\":" + String(wait) + "}"); return; }
+    sendClient(c, "{\"t\":\"passwd\",\"ok\":1}");
+    for (int i = 0; i < BLE_MAX_CLIENTS; i++) {      // os outros aparelhos precisam entrar de novo
+      BleClient& o = clients[i];
+      if (!o.used || &o == &c || !o.authed) continue;
+      o.authed = false;
+      o.since = millis();
+      sendClient(o, "{\"t\":\"err\",\"err\":\"auth\"}");
+    }
+  } else if (verb == "name") {
+    bool ok = nameSet(argGet(args, "h"));
+    sendClient(c, String("{\"t\":\"name\",\"ok\":") + (ok ? "1" : "0") + "}");
+    if (ok) broadcast(cfgJson());
+  } else if (verb == "img") {
+    upBegin(c, args);
+  } else if (verb == "img_abort") {
+    if (upActive && c.handle == upHandle) upEnd(nullptr);
+  } else if (verb == "imgdel") {
+    String s = argGet(args, "s");
+    int si = intText(s) ? (int)s.toInt() : 0;
+    if (si >= 1 && si <= NUM_SLOTS && fsOk) {
+      char path[16];
+      snprintf(path, sizeof path, "/img%d.bin", si);
+      LittleFS.remove(path);
+      imgFree(si);
+      statDirty = true;
+      markChange();
+    }
+  } else if (verb == "reboot") {
+    requestRestart();
+  } else if (verb == "logout") {
+    c.authed = false;
+    c.since = millis();
+    sendClient(c, "{\"t\":\"logout\",\"ok\":1}");
+  }
+}
+
+// ----- Avisos do NimBLE (rodam na tarefa do Bluetooth): vão para uma fila e são tratados no loop() -----
+static void queueEvent(uint8_t type, uint16_t handle, char* data) {
+  BleEvent e = {type, handle, data};
+  if (xQueueSend(bleQueue, &e, pdMS_TO_TICKS(50)) != pdTRUE && data) free(data);
+}
+class ServerCb : public NimBLEServerCallbacks {
+  void onConnect(NimBLEServer* s, NimBLEConnInfo& info) override {
+    s->updateConnParams(info.getConnHandle(), BLE_CONN_MIN_INTERVAL, BLE_CONN_MAX_INTERVAL, 0, 400);
+    queueEvent(Q_CONNECT, info.getConnHandle(), nullptr);
+  }
+  void onDisconnect(NimBLEServer*, NimBLEConnInfo& info, int) override {
+    queueEvent(Q_DISCONNECT, info.getConnHandle(), nullptr);
+  }
+};
+class CmdCb : public NimBLECharacteristicCallbacks {
+  void onWrite(NimBLECharacteristic* ch, NimBLEConnInfo& info) override {
+    NimBLEAttValue v = ch->getValue();
+    if (v.length() == 0 || v.length() > CMD_MAX_LEN) return;
+    char* copy = (char*)malloc(v.length() + 1);
+    if (!copy) return;
+    memcpy(copy, v.data(), v.length());
+    copy[v.length()] = 0;
+    queueEvent(Q_COMMAND, info.getConnHandle(), copy);
+  }
+};
+class ImgCb : public NimBLECharacteristicCallbacks {
+  void onWrite(NimBLECharacteristic* ch, NimBLEConnInfo& info) override {
+    BleClient* c = clientByHandle(info.getConnHandle());
+    if (!c || !c->authed) return;
+    NimBLEAttValue v = ch->getValue();
+    upPacket(info.getConnHandle(), v.data(), v.length());
+  }
+};
+static ServerCb serverCb;
+static CmdCb    cmdCb;
+static ImgCb    imgCb;
+
+static void bleSetup() {
+  bleQueue = xQueueCreate(24, sizeof(BleEvent));
+  NimBLEDevice::init(bleName.c_str());
+  NimBLEDevice::setMTU(517);
+  NimBLEDevice::setPower((int8_t)BLE_TX_DBM);
+  bleServer = NimBLEDevice::createServer();
+  bleServer->setCallbacks(&serverCb, false);
+  NimBLEService* svc = bleServer->createService(UUID_SERVICE);
+  svc->createCharacteristic(UUID_CMD, NIMBLE_PROPERTY::WRITE, CMD_MAX_LEN)->setCallbacks(&cmdCb);
+  chEvt = svc->createCharacteristic(UUID_EVT, NIMBLE_PROPERTY::NOTIFY);
+  svc->createCharacteristic(UUID_IMG, NIMBLE_PROPERTY::WRITE, 512)->setCallbacks(&imgCb);
+  bleServer->start();
+  advSetup();
+}
+static void dropClient(BleClient& c) {
+  if (upActive && c.handle == upHandle) upEnd(nullptr);     // caiu no meio do envio: descarta
+  c.used = false;
+  c.authed = false;
+}
+static void bleTick() {
+  BleEvent e;
+  int budget = 8;                                            // não deixa uma rajada parar a tela
+  while (budget-- > 0 && xQueueReceive(bleQueue, &e, 0) == pdTRUE) {
+    BleClient* c = clientByHandle(e.handle);
+    if (e.type == Q_CONNECT) {
+      if (!c) for (int i = 0; i < BLE_MAX_CLIENTS; i++) if (!clients[i].used) { c = &clients[i]; break; }
+      if (!c) { bleServer->disconnect(e.handle); continue; }
+      c->authed = false; c->nonce[0] = 0; c->handle = e.handle; c->since = millis(); c->used = true;
+    } else if (e.type == Q_DISCONNECT) {
+      if (c) dropClient(*c);
+    } else {
+      if (c) handleCommand(*c, String(e.data));
+      free(e.data);
+    }
+  }
+  // resultado da busca de redes
+  if (scanCount >= 0) {
+    BleClient* c = clientByHandle(scanHandle);
+    int n = scanCount;
+    scanCount = -1;
+    if (c && c->authed) {
+      String j = "{\"t\":\"scan\",\"l\":[";
+      for (int i = 0; i < n; i++) {
+        if (i) j += ",";
+        j += "[\"" + textToHex(scanList[i].ssid) + "\"," + String((int)scanList[i].rssi) + "," + String((int)scanList[i].enc) + "]";
+      }
+      j += "]}";
+      sendClient(*c, j);
+    }
+  }
+  static uint32_t lastCheck = 0, lastStat = 0;
+  uint32_t now = millis();
+  if (statDirty || now - lastStat > 4000UL) {
+    statDirty = false;
+    lastStat = now;
+    bool any = false;
+    for (int i = 0; i < BLE_MAX_CLIENTS; i++) if (clients[i].used && clients[i].authed) any = true;
+    if (any) broadcast(statJson());
+  }
+  if (now - lastCheck < 1000) return;
+  lastCheck = now;
+  int used = 0;
+  for (int i = 0; i < BLE_MAX_CLIENTS; i++) {
+    BleClient& c = clients[i];
+    if (!c.used) continue;
+    ble_gap_conn_desc d;
+    if (ble_gap_conn_find(c.handle, &d) != 0) { dropClient(c); continue; }
+    if (!c.authed && now - c.since > BLE_AUTH_TIMEOUT_MS) bleServer->disconnect(c.handle);
+    used++;
+  }
+  if (used < BLE_MAX_CLIENTS && !advActive()) advStart();   // o anúncio para quando alguém conecta: volta enquanto houver vaga
+}
+
+// ---------------------------- Setup / Loop ----------------------------
+static void currentTarget(uint32_t& v, bool& have) {
+  if (cfg.src == 2) { v = cfg.man; have = true; }
+  else { v = follVal; have = follHave; }
+}
+
+void setup() {
+  cfgMux = xSemaphoreCreateMutex();
+  cfgLoad();
+  dispLoad(0);
+  dispLoad(1);
+  wifiLoad();
+  fsOk = LittleFS.begin(true);           // true: formata na 1ª vez. Falha se a partição de arquivos não existir
+  if (fsOk) for (int s = 1; s <= NUM_SLOTS; s++) imgLoad(s);
+  displaysInit();
+  currentTarget(shownTarget, shownHave);
+  dispVal = (float)shownTarget;
+  renderAll(shownTarget, shownHave);
+  authLoad();
+  nameLoad();
+  bleSetup();
+  xTaskCreatePinnedToCore(netTask, "net", 16384, nullptr, 1, nullptr, 0);
+}
+
+void loop() {
+  bleTick();
+  upTick();
+  if (restartReq && (int32_t)(millis() - restartAt) >= 0) {
+    restartReq = false;
+    if (dirtyCfg) cfgSave();
+    for (int i = 0; i < 2; i++) if (dirtyDisp[i]) dispSave(i);
+    for (int i = 0; i < BLE_MAX_CLIENTS; i++) if (clients[i].used) bleServer->disconnect(clients[i].handle);
+    delay(300);
+    ESP.restart();
+  }
+
+  // número a mostrar: com animação, ele "conta" do valor anterior até o novo
+  uint32_t tv; bool th;
+  currentTarget(tv, th);
+  uint32_t now = millis();
+  if (tv != shownTarget || th != shownHave) {
+    if (cfg.anim && th && shownHave && tv != shownTarget) { animFrom = dispVal; animStart = now; animating = true; }
+    else { dispVal = (float)tv; animating = false; needRender = true; }
+    shownTarget = tv; shownHave = th;
+  }
+  if (animating) {
+    float t = (now - animStart) / 1200.0f;
+    if (t >= 1.0f) { t = 1.0f; animating = false; }
+    float e = 1.0f - powf(1.0f - t, 3.0f);
+    dispVal = animFrom + ((float)shownTarget - animFrom) * e;
+    needRender = true;
+  }
+  if (needRender && now - lastFrame >= (animating ? 40UL : 80UL)) {
+    needRender = false;
+    lastFrame = now;
+    renderAll((uint32_t)(dispVal + 0.5f), shownHave);
+  }
+
+  // salva na memória flash 0,8 s depois da última alteração (sem desgastar: só grava quando você solta o controle)
+  if ((dirtyCfg || dirtyDisp[0] || dirtyDisp[1]) && millis() - lastChange > 800) {
+    if (dirtyCfg) { cfgSave(); dirtyCfg = false; }
+    for (int i = 0; i < 2; i++) if (dirtyDisp[i]) { dispSave(i); dirtyDisp[i] = false; }
+  }
+  delay(5);
+}

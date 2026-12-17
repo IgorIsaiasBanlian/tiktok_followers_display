@@ -1,0 +1,9 @@
+/* Autoria: Igor Isaias Banlian, com a ajuda do Claude Sonnet 5.5 (Anthropic). SPDX-License-Identifier: GPL-3.0-only */
+// Guarda a página para abrir mesmo sem internet (a conversa com a placa é por Bluetooth e não precisa de rede).
+const CACHE = 'tkdisp-v1';
+self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./', './index.html'])).then(() => self.skipWaiting())); });
+self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
+self.addEventListener('fetch', e => {
+  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  e.respondWith(fetch(e.request).then(r => { const c = r.clone(); caches.open(CACHE).then(x => x.put(e.request, c)); return r; }).catch(() => caches.match(e.request)));
+});
