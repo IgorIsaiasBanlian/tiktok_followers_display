@@ -631,6 +631,13 @@ struct ScanRes { char ssid[33]; int8_t rssi; uint8_t enc; };
 static ScanRes scanList[12];
 static volatile int scanCount = -1;           // -1 nada pronto
 
+// Modo de energia do Wi-Fi (escolhido na página, aba Dispositivo). Existe por causa do "flicker" dos displays:
+// o rádio Wi-Fi puxa corrente em rajadas, e isso pode fazer o brilho oscilar.
+//   0 economia mínima do modem (padrão)   1 rádio sempre ligado, corrente constante   2 Wi-Fi desligado entre as leituras
+static volatile uint8_t wpm = 0;
+static void wpmLoad() { Preferences pf; pf.begin("tkopt", false); uint8_t v = pf.getUChar("wpm", 0); pf.end(); wpm = v <= 2 ? v : 0; }
+static void wpmSave() { Preferences pf; pf.begin("tkopt", false); pf.putUChar("wpm", wpm); pf.end(); }
+
 static uint8_t fastB[6];                      // roteador e canal da última conexão: pulam a busca de redes e conectam mais rápido
 static int     fastCh = 0;
 
@@ -769,7 +776,8 @@ static int doFetch() {
 }
 
 static void netTask(void*) {
-  bool began = false, fastTry = false, wasConn = false;
+  bool began = false, fastTry = false, wasConn = false, didFetch = false;
+  uint8_t psCur = 255;
   uint32_t lastBegin = 0, nextFetchAt = 0;
   for (;;) {
     bool want, haveSsid;
@@ -778,16 +786,26 @@ static void netTask(void*) {
     want = cfg.wen; haveSsid = wifiSsid[0] != 0; iv = cfg.iv; src = cfg.src;
     xSemaphoreGive(cfgMux);
 
-    if (wifiApply) { wifiApply = false; began = false; wasConn = false; fastTry = false; if (WiFi.getMode() != WIFI_OFF) WiFi.disconnect(false); }
+    bool applied = wifiApply;
+    if (wifiApply) { wifiApply = false; began = false; wasConn = false; fastTry = false; didFetch = false; if (WiFi.getMode() != WIFI_OFF) WiFi.disconnect(false); }
     int prevSt = wifiSt;
-    if (!want || !haveSsid) {
+    // modo 2: entre as leituras o Wi-Fi fica desligado (sem rajadas de corrente); liga 12 s antes da próxima
+    bool pause = (wpm == 2) && want && haveSsid && didFetch && !applied && !fetchNow && !scanReq && !otaBusy
+                 && (int32_t)(nextFetchAt - millis()) > 12000;
+    if (pause) {
+      if (WiFi.getMode() != WIFI_OFF) { WiFi.disconnect(true); WiFi.mode(WIFI_OFF); }
+      wifiSt = 4; began = false; wasConn = false; fastTry = false; psCur = 255;
+    } else if (!want || !haveSsid) {
       if (WiFi.getMode() != WIFI_OFF) { WiFi.disconnect(true); WiFi.mode(WIFI_OFF); }
       wifiSt = want ? 1 : 0;
-      began = false;
+      began = false; psCur = 255;
     } else {
       if (WiFi.getMode() != WIFI_STA) { WiFi.mode(WIFI_STA); WiFi.setAutoReconnect(true); WiFi.persistent(false);
-        WiFi.setSleep(WIFI_PS_MIN_MODEM);          // Wi-Fi e Bluetooth dividem o mesmo rádio: sem economia de energia o BLE passa fome
-        WiFi.setTxPower(WIFI_TX_POWER); }
+        WiFi.setTxPower(WIFI_TX_POWER); psCur = 255; }
+      if (psCur != wpm) {                          // modo 0: Wi-Fi e Bluetooth dividem o rádio; sem economia de energia o BLE pode passar fome
+        WiFi.setSleep(wpm == 1 ? WIFI_PS_NONE : WIFI_PS_MIN_MODEM);
+        psCur = wpm;
+      }
       if (!began || (WiFi.status() != WL_CONNECTED && millis() - lastBegin > (fastTry ? 8000UL : 30000UL))) {
         if (fastTry) fastCh = 0;                   // o atalho não funcionou (roteador/canal mudou): conecta do jeito normal
         if (fastCh > 0) { WiFi.begin(wifiSsid, wifiPass, fastCh, fastB); fastTry = true; }
@@ -833,6 +851,7 @@ static void netTask(void*) {
       if (fetchNow || (int32_t)(now - nextFetchAt) >= 0) {
         fetchNow = false;
         int r = doFetch();
+        didFetch = true;
         uint32_t wait = iv * 1000UL;
         if (r != 0 && wait > 60000UL) wait = 60000UL;   // falhou: tenta de novo mais cedo (sem exagero: o TikTok limita pedidos por hora)
         nextFetchAt = millis() + wait;
@@ -1283,7 +1302,7 @@ static const char* wifiSetFromCommand(BleClient& cl, const String& args, uint32_
   xSemaphoreGive(cfgMux);
   wifiSave();
   cfgSave();
-  wifiApply = true;
+  wifiApply = true; fetchNow = true;
   fetchNow = true;
   return nullptr;
 }
@@ -1413,7 +1432,7 @@ static String cfgJson() {
   j += "\"url\":\"" + textToHex(cfg.url) + "\",\"key\":\"" + textToHex(cfg.key) + "\",";
   j += "\"iv\":" + String((unsigned long)cfg.iv) + ",\"miniv\":" + String(MIN_INTERVAL_S) + ",\"man\":" + String((unsigned long)cfg.man) + ",";
   j += "\"mode\":" + String(cfg.mode) + ",\"cs2\":" + String((int)cfg.cs2) + ",\"bri\":" + String(cfg.bri) + ",";
-  j += "\"num\":" + String(cfg.num) + ",\"cmp\":" + String(cfg.cmp) + ",\"anim\":" + String(cfg.anim) + ",\"wen\":" + String(cfg.wen) + ",";
+  j += "\"num\":" + String(cfg.num) + ",\"cmp\":" + String(cfg.cmp) + ",\"anim\":" + String(cfg.anim) + ",\"wen\":" + String(cfg.wen) + ",\"wpm\":" + String((int)wpm) + ",";
   j += "\"ws\":\"" + textToHex(wifiSsid) + "\",\"wp\":" + String(wifiPass[0] ? 1 : 0) + ",\"csopt\":[";
   for (size_t i = 0; i < sizeof(CS2_OPTIONS); i++) { if (i) j += ","; j += String((int)CS2_OPTIONS[i]); }
   j += "],\"h\":\"" + textToHex(bleName.c_str()) + "\",\"fs\":" + String(fsOk ? 1 : 0) + ",\"nslots\":" + String(NUM_SLOTS) + ",\"vid\":1,\"nvids\":" + String(NUM_VIDS) + ",\"ota\":1,\"otamax\":" + String((unsigned long)ESP.getFreeSketchSpace()) + "}";
@@ -1784,6 +1803,9 @@ static bool cfgApply(const String& k, const String& v) {
   } else if (k == "anim") {
     long x = intText(v) ? v.toInt() : -1;
     if (x == 0 || x == 1) cfg.anim = (uint8_t)x; else ok = false;
+  } else if (k == "wpm") {
+    long x = intText(v) ? v.toInt() : -1;
+    if (x >= 0 && x <= 2) { wpm = (uint8_t)x; wpmSave(); } else ok = false;
   } else if (k == "wen") {
     long x = intText(v) ? v.toInt() : -1;
     if (x == 0 || x == 1) { cfg.wen = (uint8_t)x; wifiApply = true; fetchNow = true; } else ok = false;
@@ -2119,6 +2141,7 @@ void setup() {
   dispLoad(0);
   dispLoad(1);
   wifiLoad();
+  wpmLoad();
   fsOk = LittleFS.begin(true);           // true: formata na 1ª vez. Falha se a partição de arquivos não existir
   if (fsOk) { for (int s = 1; s <= NUM_SLOTS; s++) imgLoad(s); for (int s = 1; s <= NUM_VIDS; s++) vidInfoLoad(s); }
   displaysInit();

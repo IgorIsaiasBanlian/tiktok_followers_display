@@ -35,6 +35,7 @@ O firmware é **um único arquivo `.ino`**; a página de controle é um único `
 
 **Manutenção**
 - **Atualização do firmware pelo ar (OTA) por Bluetooth**, com conferência de SHA-256 antes de ativar.
+- Campos de senha com botão **Mostrar/Ocultar**; modo de energia do Wi-Fi ajustável (contra oscilação de brilho).
 - Troca de usuário e senha, nome Bluetooth, "manter conectado", reconexão automática e modo demonstração (`?demo`).
 
 ## Como funciona
@@ -138,6 +139,7 @@ Pela página: tudo o que está em [Funcionalidades](#funcionalidades). No códig
 | Tela em branco ou com lixo | Reduza `SPI_FREQ_HZ` para 20000000. |
 | Segundo display igual ao primeiro | O CS ainda está em paralelo (veja [Ligações](#ligações-telas-independentes)). |
 | Fica pedindo login mesmo com "Manter conectado" | O navegador não reabre o Bluetooth sozinho: toque em Conectar e escolha a placa; o login entra sem senha. "Sair" e a troca de senha apagam o login salvo. |
+| O brilho do display oscila ("flicker") depois de conectar ao Wi-Fi | O rádio Wi-Fi puxa corrente em rajadas e a alimentação da placa oscila. Na aba *Dispositivo*, em **Energia do Wi-Fi**, teste *Desligar o Wi-Fi entre as leituras* (o Wi-Fi só liga na hora de buscar o número) e, depois, *Rádio sempre ligado* (corrente constante). Se persistir, o conserto é de hardware: um capacitor de 100–470 µF perto do regulador/ESP32 ou uma fonte melhor. |
 | Esqueci a senha | Defina `RESET_AUTH_ON_BOOT 1`, grave, entre com o login de fábrica, troque a senha e volte para 0. |
 
 **"O TikTok respondeu, mas sem o número" / "bloqueou ou pediu verificação".** O TikTok reconhece clientes que não são navegadores e pode limitar o seu IP. Diminuir o intervalo não ajuda: ele limita pedidos por hora. O monitor serial (115200, com os fios DTR/RTS **removidos**) mostra em cada tentativa o código, os bytes lidos e o início da resposta (linhas `FETCH ...`); cole-as num issue para investigar. A saída estável é a **URL personalizada**: aponte para um serviço seu (ou de terceiros, respeitando os termos dele) que devolva JSON como `{"followerCount":12345}` e informe o nome do campo na página.

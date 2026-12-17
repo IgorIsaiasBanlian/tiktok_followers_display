@@ -119,6 +119,7 @@ details.sec .in{padding:2px 14px 14px}
 .hide{display:none!important}
 a{color:var(--acc)}
 .chk{display:flex;align-items:center;gap:9px;font-size:.86rem;color:var(--mut);margin-top:12px}
+.pwrap{position:relative}.pwrap input{padding-right:84px}.pweye{position:absolute;right:6px;top:50%;transform:translateY(-50%);background:rgba(255,255,255,.08);border:1px solid var(--line);color:inherit;border-radius:8px;font:inherit;font-size:.74rem;padding:5px 9px;cursor:pointer}.pweye:hover{background:rgba(255,255,255,.16)}
 .demo{background:linear-gradient(90deg,rgba(251,191,36,.18),rgba(251,191,36,.05));border:1px solid rgba(251,191,36,.4);border-radius:12px;padding:8px 12px;font-size:.82rem;margin-bottom:12px}
 </style>
 </head>
@@ -286,6 +287,9 @@ a{color:var(--acc)}
             </div>
             <label class="f">Brilho <span class="hint" id="briV"></span></label>
             <div class="ctl"><input type="range" id="inBri" min="10" max="100" step="5"></div>
+            <label class="f" for="inWpm" style="margin-top:12px">Energia do Wi-Fi <span class="hint">(se o brilho do display oscila)</span></label>
+            <select id="inWpm"><option value="0">Economia mínima (padrão)</option><option value="1">Rádio sempre ligado (corrente constante)</option><option value="2">Desligar o Wi-Fi entre as leituras</option></select>
+            <div class="hint">Se o display “pisca” depois de conectar ao Wi-Fi, a causa costuma ser a corrente em rajadas do rádio. Teste a opção 2 (o Wi-Fi só liga na hora de buscar o número) e, se não bastar, a 1.</div>
             <div class="line"><span>Animação de contagem quando o número muda</span><span class="sw"><input type="checkbox" id="swAnim"><i></i></span></div>
           </div>
           <div class="card">
@@ -769,7 +773,7 @@ function renderCfg() {
   $('srcCustom').classList.toggle('hide', c.src !== 1); $('srcMan').classList.toggle('hide', c.src !== 2); $('srcTikHint').classList.toggle('hide', c.src !== 0);
   if (!ivSync || document.activeElement.id !== 'inIvN') { let u = 1, n = c.iv; if (n % 3600 === 0) { u = 3600; n /= 3600; } else if (n % 60 === 0) { u = 60; n /= 60; } set('inIvU', u); set('inIvN', n); }
   $('ivHint').textContent = 'Mínimo de ' + c.miniv + ' segundos. Intervalos curtos demais podem fazer o TikTok bloquear a placa.';
-  set('inNum', c.num); set('inCmp', c.cmp); set('inBri', c.bri); $('briV').textContent = c.bri + '%'; $('swAnim').checked = !!c.anim; $('swWen').checked = !!c.wen;
+  set('inWpm', c.wpm | 0); set('inNum', c.num); set('inCmp', c.cmp); set('inBri', c.bri); $('briV').textContent = c.bri + '%'; $('swAnim').checked = !!c.anim; $('swWen').checked = !!c.wen;
   set('inName', hexStr(c.h));
   const sel = $('inCs'); if (!sel.options.length || sel.dataset.n !== String(c.csopt.length)) {
     sel.innerHTML = ''; sel.dataset.n = c.csopt.length; const o0 = new Option('Em paralelo com o display 1 (igual ao de fábrica)', -1); sel.add(o0);
@@ -793,7 +797,7 @@ function renderStat() {
   $('bigNum').textContent = val === null ? '---' : fmtNum(val, c ? c.num : 1, 0);
   const errs = ['', 'sem Wi-Fi', 'configure o usuário/URL', 'falha de rede', 'erro HTTP ' + s.http, 'o TikTok respondeu, mas sem o número de seguidores', 'pouca memória', 'o TikTok bloqueou ou pediu verificação anti-robô'];
   $('bigSub').textContent = s.have ? (s.ca ? 'último valor salvo; atualizando…' : 'atualizado há ' + dur(s.ago)) : (s.err ? errs[s.err] : 'aguardando dados');
-  const wf = ['Desligado', 'Sem rede configurada', 'Conectando…', 'Conectado'];
+  const wf = ['Desligado', 'Sem rede configurada', 'Conectando…', 'Conectado', 'Desligado entre as leituras (modo economia)'];
   const kv = [['Wi-Fi', wf[s.w] + (s.w === 3 ? ' · ' + s.ip + ' · ' + s.rssi + ' dBm' : '')], ['Último erro', s.err ? errs[s.err] : 'nenhum'], ['Origem do número', s.ca ? 'memória da placa (último valor)' : (['—', 'página do perfil', 'página “embed” do perfil', 'URL personalizada'][s.ls | 0] || '—')], ['Última resposta', s.lb ? Math.round(s.lb / 1024) + ' KB' : '—'],
     ['Buscas', s.ok + ' ok · ' + s.fail + ' falhas'], ['Memória livre', Math.round(s.heap / 1024) + ' KB · PSRAM ' + Math.round(s.psram / 1024) + ' KB'], ['Ligada há', dur(s.up)]];
   $('statKv').innerHTML = kv.map(r => '<b>' + r[0] + '</b><span>' + r[1] + '</span>').join('');
@@ -1173,6 +1177,7 @@ function bind() {
   $('btnWClear').onclick = () => { if (confirm('Esquecer a rede Wi-Fi salva?')) send('wifi_clear'); };
   // dispositivo
   $('inNum').onchange = e => setCfg('num', +e.target.value); $('inCmp').onchange = e => setCfg('cmp', +e.target.value);
+  $('inWpm').onchange = e => setCfg('wpm', +e.target.value);
   $('inBri').oninput = e => { $('briV').textContent = e.target.value + '%'; setCfg('bri', +e.target.value); };
   $('swAnim').onchange = e => setCfg('anim', e.target.checked ? 1 : 0);
   $('btnCs').onclick = () => { if (confirm('A placa vai reiniciar para aplicar o novo pino. Continuar?')) { send('cfg cs2=' + $('inCs').value); toast('Reiniciando… a conexão vai cair e voltar.'); } };
@@ -1283,6 +1288,12 @@ function startDemo() {
 }
 
 /* ===================== Início ===================== */
+document.querySelectorAll('input[type=password]').forEach(inp => {    // botão "Mostrar/Ocultar" em todo campo de senha
+  const w = document.createElement('div'); w.className = 'pwrap'; inp.parentNode.insertBefore(w, inp); w.appendChild(inp);
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'pweye'; b.textContent = 'Mostrar'; b.setAttribute('aria-label', 'Mostrar ou ocultar a senha');
+  b.onclick = () => { const show = inp.type === 'password'; inp.type = show ? 'text' : 'password'; b.textContent = show ? 'Ocultar' : 'Mostrar'; inp.focus(); };
+  w.appendChild(b);
+});
 bind(); buildPreviews(); loadCachedImgs(); loadCachedVids();
 try { if (localStorage.getItem(LSK)) $('remHint').classList.remove('hide'); } catch (e) { }
 if (!window.isSecureContext && !DEMO) { $('noBle').textContent = 'Abra esta página por HTTPS (por exemplo, no GitHub Pages): sem isso o navegador bloqueia o Bluetooth e a criptografia.'; $('noBle').classList.remove('hide'); }
