@@ -367,7 +367,7 @@ const UUID = {
   evt: '7a3c0002-5e1d-4b8a-9c2f-6d4e8b1a30f5', img: '7a3c0003-5e1d-4b8a-9c2f-6d4e8b1a30f5', ota: '7a3c0004-5e1d-4b8a-9c2f-6d4e8b1a30f5', vid: '7a3c0005-5e1d-4b8a-9c2f-6d4e8b1a30f5'
 };
 const PROTOCOL = 1;
-const DEMO = /[?&]demo\b/.test(location.search);
+let DEMO = /[?&]demo\b/.test(location.search);
 
 /* ===================== Criptografia (WebCrypto) ===================== */
 // ==== CRYPTO_BEGIN
@@ -542,7 +542,13 @@ async function onGattLost() {
   }
   reconnecting = false; setPill('Desconectado'); toast('A conexão caiu.', 'err'); show('viewConnect');
 }
-function btClose() { manualClose = true; S.K = null; S.authed = false; if (DEMO && T) { T.close(); T = null; } else if (T) T.close(); T = null; setPill('Desconectado'); show('viewConnect'); }
+function btClose() { manualClose = true; S.K = null; S.authed = false; if (DEMO && T) { T.close(); T = null; } else if (T) T.close(); T = null; setPill('Desconectado'); show('viewConnect');
+  if (DEMO) {                       // sair da demonstração: a partir daqui, "Conectar por Bluetooth" usa a placa de verdade
+    DEMO = false; $('demoBar').classList.add('hide');
+    try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { }
+    if (!window.isSecureContext) { $('noBle').textContent = 'Abra esta página por HTTPS (por exemplo, no GitHub Pages): sem isso o navegador bloqueia o Bluetooth e a criptografia.'; $('noBle').classList.remove('hide'); }
+  }
+}
 
 /* ===================== Login ===================== */
 const LSK = 'tkdisp.remember';
