@@ -516,22 +516,25 @@ async function btConnect() {
 }
 // Ao atualizar a página o navegador esquece a conexão. Se ele permitir (Chrome recente), reabre sozinho o aparelho já autorizado,
 // sem abrir a lista de dispositivos; o login salvo por "Manter conectado" entra em seguida.
+function remNote(t) { const e = $('remHint'); if (!e) return; e.textContent = t; e.classList.remove('hide'); }
 async function autoReconnect() {
-  if (DEMO || !navigator.bluetooth || !navigator.bluetooth.getDevices) return false;
+  let rem = null; try { rem = JSON.parse(localStorage.getItem(LSK) || 'null'); } catch (e) { }
+  if (DEMO || !navigator.bluetooth || !rem || !rem.k) return false;
+  if (!navigator.bluetooth.getDevices) { remNote('Login salvo. Este navegador não reabre o Bluetooth sozinho ao atualizar a página: toque em Conectar e escolha a placa; você entra sem digitar a senha. No Chrome, para reconectar sozinho, abra chrome://flags, ative “Use the new permissions backend for Web Bluetooth” e reinicie o navegador.'); return false; }
   try {
-    const rem = JSON.parse(localStorage.getItem(LSK) || 'null');
-    if (!rem || !rem.k) return false;
     const list = await navigator.bluetooth.getDevices();
-    if (!list.length) return false;
+    if (!list.length) { remNote('Login salvo. O navegador não guardou a permissão da placa (ou ela ainda não foi autorizada): toque em Conectar e escolha a placa; você entra sem digitar a senha. Para reconectar sozinho, ative em chrome://flags o item “Use the new permissions backend for Web Bluetooth”.'); return false; }
     setPill('Reconectando…', 'busy');
+    let why = '';
     for (const d of list) {
       try {
         device = d; d.removeEventListener('gattserverdisconnected', onGattLost); d.addEventListener('gattserverdisconnected', onGattLost);
-        await Promise.race([gattOpen(), new Promise((_, rj) => setTimeout(() => rj(new Error('tempo')), 8000))]);
+        await Promise.race([gattOpen(), new Promise((_, rj) => setTimeout(() => rj(new Error('a placa não respondeu em 8 s (ligada e perto?)')), 8000))]);
         manualClose = false; await beginSession(true); return true;
-      } catch (e) { try { d.gatt.disconnect(); } catch (x) { } }
+      } catch (e) { why = (e && e.message) || String(e); try { d.gatt.disconnect(); } catch (x) { } }
     }
-  } catch (e) { }
+    remNote('Não consegui reconectar sozinho (' + why + '). Toque em Conectar e escolha a placa.');
+  } catch (e) { remNote('Reconexão automática falhou (' + ((e && e.message) || e) + '). Toque em Conectar e escolha a placa.'); }
   setPill('Desconectado'); return false;
 }
 async function gattOpen() {
@@ -573,20 +576,22 @@ function btClose() { manualClose = true; S.K = null; S.authed = false; if (DEMO 
 
 /* ===================== Login ===================== */
 const LSK = 'tkdisp.remember';
+let keyWhy = '';
 async function beginSession(silent) {
   setPill('Conectado', 'on');
   if (S.K && S.user) { try { if (await tryLoginWithKey(S.user, S.K, S.salt)) return; } catch (e) { } }
   let rem = null; try { rem = JSON.parse(localStorage.getItem(LSK) || 'null'); } catch (e) { }
-  if (rem && rem.u && rem.k && rem.s) { try { if (await tryLoginWithKey(rem.u, fromHex(rem.k), rem.s)) return; } catch (e) { } }
-  show('viewLogin'); $('lgPass').focus();
+  if (rem && rem.u && rem.k && rem.s) { try { if (await tryLoginWithKey(rem.u, fromHex(rem.k), rem.s)) return; } catch (e) { keyWhy = 'Erro ao usar o login salvo: ' + ((e && e.message) || e); } }
+  show('viewLogin'); if (keyWhy) loginMsg(keyWhy); $('lgPass').focus();
 }
 async function tryLoginWithKey(user, K, saltExpected) {
   const n = await request('nonce', e => e.t === 'nonce' || e.t === 'locked');
-  if (n.t === 'locked') { loginMsg('Muitas tentativas. Aguarde ' + n.wait + ' s.'); return false; }
-  if (n.salt !== saltExpected) return false;
+  if (n.t === 'locked') { keyWhy = 'Muitas tentativas. Aguarde ' + n.wait + ' s.'; return false; }
+  if (n.salt !== saltExpected) { keyWhy = 'O login salvo não vale mais (a senha foi trocada ou a placa foi reiniciada de fábrica). Entre de novo.'; return false; }
   const r = await hmacHex(K, 'auth|' + n.nonce);
   const a = await request('auth u=' + user + '&r=' + r, e => e.t === 'auth');
-  if (a.ok) { S.K = K; S.user = user; S.salt = n.salt; onAuthed(); return true; }
+  if (a.ok) { S.K = K; S.user = user; S.salt = n.salt; keyWhy = ''; onAuthed(); return true; }
+  keyWhy = 'O login salvo foi recusado pela placa. Entre de novo.';
   return false;
 }
 function loginMsg(m) { const e = $('lgErr'); e.textContent = m; e.classList.toggle('hide', !m); }
