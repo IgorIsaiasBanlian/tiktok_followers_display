@@ -38,9 +38,15 @@
     Placa: "ESP32 Dev Module"
     Flash Size: "16MB (128Mb)"
     PSRAM: "Enabled"   (o programa funciona sem, mas a PSRAM deixa a memória bem mais folgada)
-    Partition Scheme: "Default (6.25MB APP/3.43MB SPIFFS)"  (qualquer esquema que tenha uma partição "SPIFFS"; ela
-                      guarda as imagens, que são gravadas como arquivos LittleFS. Esquemas "FATFS" NÃO servem)
-    Upload Speed: 460800 ou menos
+    Partition Scheme: "8M with spiffs (3MB APP/1.5MB SPIFFS)"
+                      Dois espaços de aplicativo de 3 MB (é o que permite a atualização OTA) e uma partição "spiffs"
+                      (as imagens ficam nela, como arquivos LittleFS). NÃO servem: esquemas "No OTA" (Huge APP,
+                      Large APP...), que não permitem OTA, e esquemas "FATFS", cuja partição tem outro nome.
+    Upload Speed: 230400 (ou 512000, se funcionar)
+
+  Atualização do firmware pelo ar (OTA, por Bluetooth): na Arduino IDE use "Sketch > Exportar Binário Compilado"
+  e, na página (aba Dispositivo), envie o arquivo  tiktok_followers_display.ino.bin  (NÃO o "merged", nem o
+  "bootloader", nem o "partitions"). A primeira gravação ainda precisa ser por cabo.
 
   Como usar:
     1) Grave o código (veja no README como colocar a placa em modo de gravação).
@@ -64,6 +70,7 @@
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <Preferences.h>
+#include <Update.h>
 #include <LittleFS.h>
 #include <esp_random.h>
 #include <esp_system.h>
@@ -499,6 +506,7 @@ static volatile uint32_t lastOkAt = 0;
 static volatile uint8_t  lastErr = 0;         // 0 nenhum, 1 sem Wi-Fi, 2 sem usuário/URL, 3 falha de rede, 4 erro HTTP, 5 número não encontrado, 6 pouca memória
 static volatile int      lastHttp = 0;
 static volatile uint32_t fetchOk = 0, fetchFail = 0;
+static volatile bool     otaBusy = false;         // atualização de firmware em andamento
 static volatile bool     fetchNow = true, wifiApply = true, scanReq = false;
 static volatile bool     statDirty = true;
 static volatile uint16_t scanHandle = 0;
@@ -626,7 +634,7 @@ static void netTask(void*) {
       if (wasOff) WiFi.mode(WIFI_OFF);
     }
 
-    if (wifiSt == 3 && src != 2) {
+    if (wifiSt == 3 && src != 2 && !otaBusy) {
       uint32_t now = millis();
       if (fetchNow || (int32_t)(now - nextFetchAt) >= 0) {
         fetchNow = false;
@@ -1072,6 +1080,7 @@ static const char* wifiSetFromCommand(BleClient& cl, const String& args, uint32_
 #define UUID_CMD     "7a3c0001-5e1d-4b8a-9c2f-6d4e8b1a30f5"
 #define UUID_EVT     "7a3c0002-5e1d-4b8a-9c2f-6d4e8b1a30f5"
 #define UUID_IMG     "7a3c0003-5e1d-4b8a-9c2f-6d4e8b1a30f5"
+#define UUID_OTA     "7a3c0004-5e1d-4b8a-9c2f-6d4e8b1a30f5"
 #define CMD_MAX_LEN  512
 
 static NimBLEServer*         bleServer = nullptr;
@@ -1189,7 +1198,7 @@ static String cfgJson() {
   j += "\"num\":" + String(cfg.num) + ",\"cmp\":" + String(cfg.cmp) + ",\"anim\":" + String(cfg.anim) + ",\"wen\":" + String(cfg.wen) + ",";
   j += "\"ws\":\"" + textToHex(wifiSsid) + "\",\"wp\":" + String(wifiPass[0] ? 1 : 0) + ",\"csopt\":[";
   for (size_t i = 0; i < sizeof(CS2_OPTIONS); i++) { if (i) j += ","; j += String((int)CS2_OPTIONS[i]); }
-  j += "],\"h\":\"" + textToHex(bleName.c_str()) + "\",\"fs\":" + String(fsOk ? 1 : 0) + ",\"nslots\":" + String(NUM_SLOTS) + "}";
+  j += "],\"h\":\"" + textToHex(bleName.c_str()) + "\",\"fs\":" + String(fsOk ? 1 : 0) + ",\"nslots\":" + String(NUM_SLOTS) + ",\"ota\":1,\"otamax\":" + String((unsigned long)ESP.getFreeSketchSpace()) + "}";
   return j;
 }
 static String statJson() {
@@ -1234,7 +1243,7 @@ static void upEnd(const char* err) {
 }
 static void upBegin(BleClient& c, const String& args) {
   auto fail = [&](const char* e) { sendClient(c, String("{\"t\":\"img\",\"st\":\"err\",\"err\":\"") + e + "\"}"); };
-  if (upActive) { fail("busy"); return; }
+  if (upActive || otaBusy) { fail("busy"); return; }
   if (!fsOk) { fail("fs"); return; }
   String s = argGet(args, "s"), w = argGet(args, "w"), h = argGet(args, "h");
   if (!intText(s) || !intText(w) || !intText(h)) { fail("params"); return; }
@@ -1293,6 +1302,107 @@ static bool     dirtyCfg = false, dirtyDisp[2] = {false, false};
 static uint32_t lastChange = 0;
 static void markChange() { lastChange = millis(); needRender = true; }
 static void requestRestart() { restartReq = true; restartAt = millis() + 800; }
+
+// ----- Atualização do firmware pelo ar (OTA) -----
+// A página envia o arquivo .bin do aplicativo em pedaços (característica OTA: posição LE32 + dados). Os bytes entram
+// num buffer circular e quem grava na flash é o loop(). A placa confirma a cada 16 KB ("ack"), e a página nunca
+// deixa mais que isso em trânsito. No fim, confere o SHA-256 informado ANTES de ativar a nova versão. Se algo
+// falhar, o firmware atual continua intacto (a gravação vai para o outro espaço de aplicativo).
+#define OTA_RING      32768          // potência de 2
+#define OTA_ACK_STEP  16384
+static uint8_t*  otaRing = nullptr;
+static uint32_t  otaSize = 0, otaLastAck = 0, otaLast = 0;
+static volatile uint32_t otaRecv = 0, otaWritten = 0;
+static volatile uint8_t  otaErr = 0;
+static uint16_t  otaHandle = 0;
+static mbedtls_md_context_t otaMd;
+static bool      otaMdOn = false;
+static char      otaWantHash[65];
+
+static void otaEnd(const char* err) {
+  bool was = otaBusy;
+  if (otaMdOn) { mbedtls_md_free(&otaMd); otaMdOn = false; }
+  if (was && Update.isRunning()) Update.abort();
+  otaBusy = false;
+  if (otaRing) { free(otaRing); otaRing = nullptr; }
+  if (was && err) {
+    BleClient* c = clientByHandle(otaHandle);
+    if (c) sendClient(*c, String("{\"t\":\"ota\",\"st\":\"err\",\"err\":\"") + err + "\"}");
+  }
+}
+// ota s=<tamanho>&h=<sha256 em hex>&r=HMAC(K,"ota|"+nonce+"|"+s+"|"+h)
+static void otaBegin(BleClient& c, const String& args) {
+  auto fail = [&](const char* e) { sendClient(c, String("{\"t\":\"ota\",\"st\":\"err\",\"err\":\"") + e + "\"}"); };
+  uint32_t wait = 0;
+  if (otaBusy || upActive) { fail("busy"); return; }
+  if (isLocked(wait)) { fail("locked"); return; }
+  char n[33];
+  if (!nonceTake(c, n)) { fail("nonce"); return; }
+  String s = argGet(args, "s"), h = argGet(args, "h"), r = argGet(args, "r");
+  uint8_t key[32], hb[32];
+  if (!fromHex(authKeyHex, key, 32) || !checkMac(key, String("ota|") + n + "|" + s + "|" + h, r)) { registerFail(); fail("creds"); return; }
+  if (!intText(s) || h.length() != 64 || !fromHex(h.c_str(), hb, 32)) { fail("params"); return; }
+  long long sz = toLL(s);
+  if (sz < 65536 || sz > (long long)ESP.getFreeSketchSpace()) { fail("size"); return; }
+  otaRing = (uint8_t*)malloc(OTA_RING);
+  if (!otaRing) { fail("mem"); return; }
+  if (!Update.begin((size_t)sz, U_FLASH)) { free(otaRing); otaRing = nullptr; fail("begin"); return; }
+  mbedtls_md_init(&otaMd);
+  mbedtls_md_setup(&otaMd, mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), 0);
+  mbedtls_md_starts(&otaMd);
+  otaMdOn = true;
+  toHex(hb, 32, otaWantHash);                                // minúsculas
+  otaSize = (uint32_t)sz; otaRecv = 0; otaWritten = 0; otaLastAck = 0; otaErr = 0;
+  otaLast = millis(); otaHandle = c.handle; otaBusy = true;
+  int mtu = bleServer->getPeerMTU(c.handle);
+  int chunk = (mtu > 23 ? mtu - 3 : 20) - 4;
+  if (chunk > 500) chunk = 500;
+  sendClient(c, "{\"t\":\"ota\",\"st\":\"ready\",\"chunk\":" + String(chunk) + ",\"win\":" + String(OTA_ACK_STEP) + "}");
+}
+// Roda na tarefa do Bluetooth: só copia os bytes para o buffer
+static void otaPacket(uint16_t handle, const uint8_t* d, size_t len) {
+  if (!otaBusy || handle != otaHandle || len < 5 || otaErr) return;
+  uint32_t off = (uint32_t)d[0] | ((uint32_t)d[1] << 8) | ((uint32_t)d[2] << 16) | ((uint32_t)d[3] << 24);
+  size_t n = len - 4;
+  if (off != otaRecv) { otaErr = 1; return; }
+  if (off + n > otaSize) { otaErr = 2; return; }
+  if ((otaRecv - otaWritten) + n > OTA_RING) { otaErr = 3; return; }
+  for (size_t i = 0; i < n; i++) otaRing[(off + i) & (OTA_RING - 1)] = d[4 + i];
+  otaRecv = off + (uint32_t)n;
+  otaLast = millis();
+}
+static void otaTick() {
+  if (!otaBusy) return;
+  if (otaErr) { otaEnd(otaErr == 1 ? "order" : (otaErr == 2 ? "size" : "overrun")); return; }
+  if (millis() - otaLast > 20000UL) { otaEnd("timeout"); return; }
+  uint32_t budget = 8192;                                    // não prende o loop() (a tela continua atualizando)
+  while (otaWritten < otaRecv && budget) {
+    size_t pos = otaWritten & (OTA_RING - 1);
+    size_t n = otaRecv - otaWritten;
+    if (n > budget) n = budget;
+    if (n > OTA_RING - pos) n = OTA_RING - pos;
+    if (Update.write(otaRing + pos, n) != n) { otaEnd("write"); return; }
+    mbedtls_md_update(&otaMd, otaRing + pos, n);
+    otaWritten += (uint32_t)n; budget -= (uint32_t)n;
+  }
+  BleClient* c = clientByHandle(otaHandle);
+  if (otaWritten - otaLastAck >= OTA_ACK_STEP || (otaWritten == otaSize && otaLastAck != otaWritten)) {
+    otaLastAck = otaWritten;
+    if (c) sendClient(*c, "{\"t\":\"ota\",\"st\":\"ack\",\"off\":" + String((unsigned long)otaWritten) + "}");
+  }
+  if (otaWritten == otaSize) {
+    uint8_t dg[32]; char hx[65];
+    mbedtls_md_finish(&otaMd, dg);
+    toHex(dg, 32, hx);
+    if (!constEq(hx, otaWantHash)) { otaEnd("hash"); return; }
+    if (!Update.end(true)) { otaEnd("end"); return; }      // true = ativa a nova versão no próximo boot
+    uint16_t h = otaHandle;
+    otaEnd(nullptr);
+    BleClient* cc = clientByHandle(h);
+    if (cc) sendClient(*cc, "{\"t\":\"ota\",\"st\":\"done\"}");
+    requestRestart();
+  }
+}
 
 // Aplica "chave=valor" da configuração geral. Devolve false se a chave ou o valor são inválidos.
 static bool cfgApply(const String& k, const String& v) {
@@ -1468,6 +1578,10 @@ static void handleCommand(BleClient& c, const String& line) {
     bool ok = nameSet(argGet(args, "h"));
     sendClient(c, String("{\"t\":\"name\",\"ok\":") + (ok ? "1" : "0") + "}");
     if (ok) broadcast(cfgJson());
+  } else if (verb == "ota") {
+    otaBegin(c, args);
+  } else if (verb == "ota_abort") {
+    if (otaBusy && c.handle == otaHandle) otaEnd(nullptr);
   } else if (verb == "img") {
     upBegin(c, args);
   } else if (verb == "img_abort") {
@@ -1527,7 +1641,16 @@ class ImgCb : public NimBLECharacteristicCallbacks {
 };
 static ServerCb serverCb;
 static CmdCb    cmdCb;
+class OtaCb : public NimBLECharacteristicCallbacks {
+  void onWrite(NimBLECharacteristic* ch, NimBLEConnInfo& info) override {
+    BleClient* c = clientByHandle(info.getConnHandle());
+    if (!c || !c->authed) return;
+    NimBLEAttValue v = ch->getValue();
+    otaPacket(info.getConnHandle(), v.data(), v.length());
+  }
+};
 static ImgCb    imgCb;
+static OtaCb    otaCb;
 
 static void bleSetup() {
   bleQueue = xQueueCreate(24, sizeof(BleEvent));
@@ -1540,11 +1663,13 @@ static void bleSetup() {
   svc->createCharacteristic(UUID_CMD, NIMBLE_PROPERTY::WRITE, CMD_MAX_LEN)->setCallbacks(&cmdCb);
   chEvt = svc->createCharacteristic(UUID_EVT, NIMBLE_PROPERTY::NOTIFY);
   svc->createCharacteristic(UUID_IMG, NIMBLE_PROPERTY::WRITE, 512)->setCallbacks(&imgCb);
+  svc->createCharacteristic(UUID_OTA, NIMBLE_PROPERTY::WRITE, 512)->setCallbacks(&otaCb);
   bleServer->start();
   advSetup();
 }
 static void dropClient(BleClient& c) {
   if (upActive && c.handle == upHandle) upEnd(nullptr);     // caiu no meio do envio: descarta
+  if (otaBusy && c.handle == otaHandle) otaEnd(nullptr);    // idem para a atualização do firmware (o firmware atual fica intacto)
   c.used = false;
   c.authed = false;
 }
@@ -1629,6 +1754,7 @@ void setup() {
 void loop() {
   bleTick();
   upTick();
+  otaTick();
   if (restartReq && (int32_t)(millis() - restartAt) >= 0) {
     restartReq = false;
     if (dirtyCfg) cfgSave();

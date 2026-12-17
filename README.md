@@ -12,6 +12,7 @@ Mostra o número de seguidores de um perfil do TikTok em **dois displays redondo
 - **Telas iguais ou diferentes**; edição separada, copiar tela 1 → 2.
 - Personalização: 14 fontes, tamanho, cor, posição de número/rótulo/usuário/texto livre; fundo sólido ou degradê (vertical, horizontal, diagonal, radial); imagem de fundo; ícones vetoriais (nota, coração, estrela, pessoa) ou **sua própria imagem**; anéis de borda; arco de meta; sombra; rotação; brilho; separador de milhar; abreviação (12,3K / 12,3 mil); animação de contagem.
 - Biblioteca de 4 imagens (conversão para RGB565 no navegador; magenta = transparente).
+- **Atualização do firmware pelo ar (OTA) por Bluetooth**, com conferência de SHA-256 antes de ativar.
 - Troca de usuário/senha, nome Bluetooth, "manter conectado", reconexão automática, modo demonstração (`?demo`).
 
 ## Hardware
@@ -34,14 +35,16 @@ De fábrica **todos os pinos dos dois conectores estão em paralelo**, então os
 ## Bibliotecas e Arduino IDE
 
 - Bibliotecas: **LovyanGFX** e **NimBLE-Arduino 2.x** (o resto vem com o pacote ESP32).
-- Placa: *ESP32 Dev Module*; Flash 16MB; **PSRAM: Enabled**; Partition Scheme com partição `SPIFFS` (ex.: *Default 6.25MB APP/3.43MB SPIFFS*; as imagens usam LittleFS nela).
+- Placa: *ESP32 Dev Module*; Flash Size 16MB; **PSRAM: Enabled**; Upload Speed 230400 (ou 512000).
+- **Partition Scheme: `8M with spiffs (3MB APP/1.5MB SPIFFS)`**: dois espaços de aplicativo (necessário para o OTA) e a partição `spiffs` (as imagens usam LittleFS nela). Não servem esquemas *No OTA* (Huge APP, Large APP…) nem *FATFS*.
 - Se uma fonte não compilar, comente a linha dela na tabela `FONTS` e ajuste `NUM_FONTS`.
 
 ## Instalação
 
 1. Abra `tiktok_followers_display/tiktok_followers_display.ino`.
 2. Para gravar na placa original: ligue o pad `DTR` ao GND e o pad `RTS` ao 3V3 da placa, conecte o adaptador USB-serial (TX↔RX cruzados, GND comum), alimente a placa, grave, **remova os fios** e reinicie a alimentação. (**Faça backup da flash original antes**, com `esptool read-flash`.)
-3. Login de fábrica: `admin` / `mudar123`. **Troque na primeira vez.**
+3. **Atualizações seguintes (OTA):** *Sketch → Exportar Binário Compilado*, abra a aba *Dispositivo* da página e envie o arquivo `tiktok_followers_display.ino.bin` (não o `merged`, `bootloader` ou `partitions`). Leva alguns minutos; a placa confere o SHA-256, ativa a nova versão e reinicia. Se falhar antes do fim, a versão atual continua. Um programa defeituoso, porém, exige gravação por cabo.
+4. Login de fábrica: `admin` / `mudar123`. **Troque na primeira vez.**
 
 ## GitHub Pages
 
@@ -65,7 +68,7 @@ Pela página: tudo acima. No código (início do `.ino`): pinos, frequência SPI
 ## Limitações
 
 - **Fonte dos dados frágil:** o TikTok não tem API pública gratuita. A placa lê a página pública do perfil e procura `followerCount`. O TikTok pode bloquear, exigir verificação ou mudar a página, e isso pode ir contra os termos de uso dele. Alternativa: *URL personalizada* para qualquer JSON próprio (use `{u}` para o usuário).
-- Sem OTA; o logotipo do TikTok **não** é incluído: envie a sua própria imagem como ícone.
+- O OTA não tem *rollback* automático (e não há assinatura do firmware: quem tem o login pode gravar qualquer programa). O logotipo do TikTok **não** é incluído: envie a sua própria imagem como ícone.
 - Texto de fontes só-dígitos (7 segmentos, dígitos grandes) mostra só números.
 - Prévia da página é aproximada (as fontes reais da placa são bitmap).
 
@@ -81,10 +84,11 @@ Pela página: tudo acima. No código (início do `.ino`): pinos, frequência SPI
 
 ## Para desenvolvedores (protocolo)
 
-Serviço `7a3c0000-5e1d-4b8a-9c2f-6d4e8b1a30f5`; características `…0001` CMD (escrita: `verbo chave=valor&…`, ≤512 B), `…0002` EVT (notificação: JSON entre `\n`), `…0003` IMG (escrita: offset LE32 + dados).
+Serviço `7a3c0000-5e1d-4b8a-9c2f-6d4e8b1a30f5`; características `…0001` CMD (escrita: `verbo chave=valor&…`, ≤512 B), `…0002` EVT (notificação: JSON entre `\n`), `…0003` IMG (escrita: offset LE32 + dados), `…0004` OTA (idem, para o firmware).
 
 - Login: `nonce` → `{salt,nonce}`; `K = KDF(salt,user,pass)` (SHA256 de `salt:user:pass` + 1999× `SHA256(h‖salt)`); `auth u=&r=HMAC(K,"auth|"+nonce)`.
-- Comandos após login: `all`, `cfg`, `disp d=`, `resetd`, `wifi` (cifrado), `wifi_clear`, `scan`, `fetch`, `passwd`, `name`, `img`, `img_abort`, `imgdel`, `reboot`, `logout`, `status`.
+- Comandos após login: `all`, `cfg`, `disp d=`, `resetd`, `wifi` (cifrado), `wifi_clear`, `scan`, `fetch`, `passwd`, `name`, `img`, `img_abort`, `imgdel`, `ota`, `ota_abort`, `reboot`, `logout`, `status`.
+- OTA: `nonce`, depois `ota s=<bytes>&h=<sha256>&r=HMAC(K,"ota|"+nonce+"|"+s+"|"+h)`; a placa responde `ready` (tamanho do pedaço, janela de 16 KB); a página envia pedaços na característica OTA e espera os `ack` a cada 16 KB; fim: `done` ou `err`.
 - Textos são enviados em hexadecimal; cores como `rrggbb`.
 
 ## Estrutura
@@ -102,6 +106,8 @@ README.md, LICENSE
 | Leitor de `followerCount` e formatação de números (compilados no PC) | OK |
 | Derivação de chave/HMAC: JavaScript × código C++ do firmware | resultados idênticos |
 | Página em Chrome (modo demonstração): login, Wi-Fi cifrado, troca de senha, envio de imagem, telas diferentes | OK |
+| OTA na página (arquivo inválido recusado, envio em pedaços com confirmações, SHA-256 conferido pela placa simulada) | OK |
+| **OTA no firmware (`Update`, buffer circular, SHA-256)**: código escrito, não compilado | **não testado** |
 | **Compilação do `.ino` na Arduino IDE** | **não testada** |
 | **Funcionamento na placa (displays, BLE, Wi-Fi, TikTok)** | **não testado** |
 

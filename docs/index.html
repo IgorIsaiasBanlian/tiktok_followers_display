@@ -299,7 +299,15 @@ a{color:var(--acc)}
             <div class="row" style="margin-top:14px"><button class="btn pri" id="btnPw">Trocar senha</button><button class="btn" id="btnLogout">Sair</button></div>
           </div>
           <div class="card">
-            <h2>Manutenção</h2>
+            <h2>Atualização do firmware (OTA)</h2>
+            <p class="sub">Envia uma nova versão do programa pelo Bluetooth, sem cabo. Na Arduino IDE: <i>Sketch → Exportar Binário Compilado</i> e escolha o arquivo <code>….ino.bin</code> (não o “merged”, “bootloader” ou “partitions”). Leva uns 1 a 3 minutos; não desligue a placa.</p>
+            <input type="file" id="otaFile" accept=".bin">
+            <div class="hint" id="otaInfo"></div>
+            <div class="bar hide" id="otaBar"><i></i></div>
+            <div class="row" style="margin-top:12px"><button class="btn pri" id="btnOta" disabled>Atualizar firmware</button></div>
+            <div class="note warn">A placa confere o SHA-256 antes de ativar a nova versão e, se algo falhar, continua com a atual. Mesmo assim, um programa defeituoso pode deixar a placa sem funcionar: nesse caso, grave de novo pelo cabo.</div>
+            <hr style="border:0;border-top:1px solid var(--line);margin:18px 0">
+            <h2 style="font-size:.95rem">Manutenção</h2>
             <div class="row"><button class="btn" id="btnReboot">Reiniciar a placa</button></div>
             <div class="hint" id="fwInfo" style="margin-top:12px"></div>
           </div>
@@ -328,7 +336,7 @@ a{color:var(--acc)}
 /* ===================== Constantes ===================== */
 const UUID = {
   svc: '7a3c0000-5e1d-4b8a-9c2f-6d4e8b1a30f5', cmd: '7a3c0001-5e1d-4b8a-9c2f-6d4e8b1a30f5',
-  evt: '7a3c0002-5e1d-4b8a-9c2f-6d4e8b1a30f5', img: '7a3c0003-5e1d-4b8a-9c2f-6d4e8b1a30f5'
+  evt: '7a3c0002-5e1d-4b8a-9c2f-6d4e8b1a30f5', img: '7a3c0003-5e1d-4b8a-9c2f-6d4e8b1a30f5', ota: '7a3c0004-5e1d-4b8a-9c2f-6d4e8b1a30f5'
 };
 const PROTOCOL = 1;
 const DEMO = /[?&]demo\b/.test(location.search);
@@ -456,11 +464,12 @@ function handleEvent(ev) {
     case 'scan': renderScan(ev.l); break;
     case 'err': if (ev.err === 'auth' && S.authed) { S.authed = false; if (S.K) autoRelogin(); } break;
     case 'img': onImgEvent(ev); break;
+    case 'ota': onOtaEvent(ev); break;
   }
 }
 
 /* ===================== Bluetooth LE ===================== */
-let chCmd, chImg, chEvt, reconnecting = false;
+let chCmd, chImg, chEvt, chOta, reconnecting = false;
 async function btConnect() {
   if (DEMO) return startDemo();
   if (!navigator.bluetooth) { $('noBle').textContent = 'Este navegador não tem Web Bluetooth. Use o Chrome ou o Edge, em endereço HTTPS.'; $('noBle').classList.remove('hide'); return; }
@@ -480,6 +489,7 @@ async function gattOpen() {
   const srv = await device.gatt.connect();
   const svc = await srv.getPrimaryService(UUID.svc);
   chCmd = await svc.getCharacteristic(UUID.cmd); chImg = await svc.getCharacteristic(UUID.img); chEvt = await svc.getCharacteristic(UUID.evt);
+  chOta = null; try { chOta = await svc.getCharacteristic(UUID.ota); } catch (e) { }   // firmware antigo não tem
   const dec = new TextDecoder();
   chEvt.addEventListener('characteristicvaluechanged', e => onRx(dec.decode(e.target.value)));
   await chEvt.startNotifications();
@@ -487,6 +497,7 @@ async function gattOpen() {
   T = {
     write: v => chCmd.writeValueWithResponse(te.encode(v)),
     writeImg: b => chImg.writeValueWithResponse(b),
+    writeOta: b => chOta.writeValueWithResponse(b),
     close: () => { try { device.gatt.disconnect(); } catch (e) { } }
   };
 }
@@ -895,6 +906,52 @@ function loadCachedImgs() {
   for (let i = 1; i <= 8; i++) { try { const j = JSON.parse(localStorage.getItem('tkimg' + i) || 'null'); if (!j) continue; const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = j.w; c.height = j.h; c.getContext('2d').drawImage(im, 0, 0); slotImg[i] = { w: j.w, h: j.h, canvas: c }; $('slots').dataset.sig = ''; drawPreviews(); renderSlots(); }; im.src = j.u; } catch (e) { } }
 }
 
+/* ===================== Atualização de firmware (OTA) ===================== */
+let otaBin = null, otaHash = '', otaRun = null;
+async function pickOta(f) {
+  otaBin = null; $('btnOta').disabled = true; const info = $('otaInfo');
+  if (!f) { info.textContent = ''; return; }
+  if (/merged|bootloader|partitions/i.test(f.name)) { info.textContent = 'Este arquivo não serve: use o “.ino.bin” simples (só o aplicativo).'; return; }
+  const buf = new Uint8Array(await f.arrayBuffer());
+  if (buf.length < 65536 || buf[0] !== 0xE9) { info.textContent = 'Isto não parece um programa de ESP32 (cabeçalho inválido).'; return; }
+  const max = S.cfg && S.cfg.otamax;
+  if (S.cfg && !S.cfg.ota) { info.textContent = 'O firmware atual da placa não tem OTA: grave por cabo uma vez.'; return; }
+  if (max && buf.length > max) { info.textContent = 'O arquivo (' + buf.length + ' bytes) não cabe no espaço de ' + max + ' bytes. Confira o esquema de partição.'; return; }
+  otaHash = toHex(await sha256(buf)); otaBin = buf;
+  info.textContent = f.name + ' · ' + (buf.length / 1024).toFixed(0) + ' KB · SHA-256 ' + otaHash.slice(0, 16) + '…'; $('btnOta').disabled = false;
+}
+async function sendOta() {
+  if (!otaBin || otaRun) return;
+  if (!confirm('Enviar o novo firmware agora? A placa vai reiniciar no final. Não desligue a energia nem feche a página.')) return;
+  const bar = $('otaBar'), fill = bar.firstChild; bar.classList.remove('hide'); fill.style.width = '0'; $('btnOta').disabled = true;
+  const run = otaRun = { acked: 0, wake: null, done: null, err: null };
+  const fin = new Promise((res, rej) => { run.done = res; run.err = rej; }); fin.catch(() => { });
+  try {
+    const n = await request('nonce', e => e.t === 'nonce' || e.t === 'locked');
+    if (n.t === 'locked') throw new Error('Aguarde ' + n.wait + ' s.');
+    const r = await hmacHex(S.K, 'ota|' + n.nonce + '|' + otaBin.length + '|' + otaHash);
+    const rd = await request('ota s=' + otaBin.length + '&h=' + otaHash + '&r=' + r, e => e.t === 'ota' && (e.st === 'ready' || e.st === 'err'), 15000);
+    if (rd.st === 'err') throw new Error(otaErrText(rd.err));
+    const chunk = Math.max(16, rd.chunk | 0), win = rd.win || 16384; let off = 0;
+    while (off < otaBin.length) {
+      while (off - run.acked > win) await new Promise((res, rej) => { run.wake = res; run.err = rej; setTimeout(() => rej(new Error('A placa parou de responder.')), 15000); });
+      const m = Math.min(chunk, otaBin.length - off), pk = new Uint8Array(4 + m);
+      pk[0] = off & 255; pk[1] = (off >> 8) & 255; pk[2] = (off >> 16) & 255; pk[3] = (off >>> 24) & 255; pk.set(otaBin.subarray(off, off + m), 4);
+      await T.writeOta(pk); off += m; fill.style.width = Math.round(off * 100 / otaBin.length) + '%';
+    }
+    await Promise.race([fin, new Promise((_, rej) => setTimeout(() => rej(new Error('A placa não confirmou o fim da gravação.')), 30000))]);
+    toast('Firmware enviado e conferido. A placa está reiniciando…', 'ok');
+  } catch (e) { toast(e.message || String(e), 'err'); send('ota_abort'); }
+  finally { otaRun = null; bar.classList.add('hide'); $('btnOta').disabled = !otaBin; }
+}
+const otaErrText = c => ({ busy: 'A placa está ocupada.', locked: 'Muitas tentativas; aguarde.', nonce: 'O desafio expirou, tente de novo.', creds: 'A placa recusou a autorização.', params: 'Parâmetros inválidos.', size: 'O arquivo não cabe no espaço de atualização.', mem: 'Pouca memória na placa.', begin: 'A placa não conseguiu preparar a gravação (esquema de partição sem OTA?).', order: 'Pacotes fora de ordem.', overrun: 'Estouro do buffer da placa.', timeout: 'Tempo esgotado.', write: 'Erro ao gravar na flash.', hash: 'O arquivo chegou corrompido (SHA-256 diferente). Nada foi alterado.', end: 'A placa recusou o arquivo (não é um programa válido).' }[c] || ('erro ' + c));
+function onOtaEvent(ev) {
+  if (!otaRun) return;
+  if (ev.st === 'ack') { otaRun.acked = ev.off; if (otaRun.wake) { const w = otaRun.wake; otaRun.wake = null; w(); } }
+  else if (ev.st === 'done') otaRun.done();
+  else if (ev.st === 'err') otaRun.err(new Error(otaErrText(ev.err)));
+}
+
 /* ===================== Ligações de eventos ===================== */
 function bind() {
   $('btnConnect').onclick = btConnect; $('btnDemo').onclick = () => { location.search = '?demo'; };
@@ -951,6 +1008,7 @@ function bind() {
   // imagens
   $('imgCancel').onclick = () => { $('mdImg').classList.remove('on'); };
   $('imgFile').onchange = e => { const f = e.target.files[0]; if (!f) return; const im = new Image(); im.onload = () => { srcImg = im; convertImage(); }; im.onerror = () => toast('Não consegui abrir essa imagem.', 'err'); im.src = URL.createObjectURL(f); };
+  $('otaFile').onchange = e => pickOta(e.target.files[0]); $('btnOta').onclick = sendOta;
   $('imgMode').onchange = convertImage; $('imgSz').oninput = convertImage; $('imgSend').onclick = sendImage;
 }
 
@@ -958,9 +1016,9 @@ function bind() {
 function startDemo() {
   $('demoBar').classList.remove('hide');
   const dev = { salt: toHex(crypto.getRandomValues(new Uint8Array(16))), user: 'admin', K: null, nonce: '', fails: 0 };
-  const cfg = { t: 'cfg', v: 1, fw: 'demo', u: strHex('nome.do.perfil'), src: 0, url: strHex('https://exemplo.com/api/{u}'), key: strHex('followerCount'), iv: 300, miniv: 15, man: 12345, mode: 0, cs2: -1, bri: 100, num: 1, cmp: 0, anim: 1, wen: 1, ws: strHex('MinhaRede'), wp: 1, csopt: [4, 5, 13, 18, 21, 22, 23, 25, 33], h: strHex('TikTok-Display'), fs: 1, nslots: 4 };
+  const cfg = { t: 'cfg', v: 1, fw: 'demo', u: strHex('nome.do.perfil'), src: 0, url: strHex('https://exemplo.com/api/{u}'), key: strHex('followerCount'), iv: 300, miniv: 15, man: 12345, mode: 0, cs2: -1, bri: 100, num: 1, cmp: 0, anim: 1, wen: 1, ws: strHex('MinhaRede'), wp: 1, csopt: [4, 5, 13, 18, 21, 22, 23, 25, 33], h: strHex('TikTok-Display'), fs: 1, nslots: 4, ota: 1, otamax: 3014656 };
   const disp = [Object.assign({}, DEF_DISP), Object.assign({}, DEF_DISP)];
-  let val = 1284560, ims = [[0, 0], [0, 0], [0, 0], [0, 0]], up = null, wifi = null, authed = false;
+  let otaM = null, val = 1284560, ims = [[0, 0], [0, 0], [0, 0], [0, 0]], up = null, wifi = null, authed = false;
   const stat = () => ({ t: 'stat', w: 3, ip: '192.168.0.42', rssi: -58, val, have: 1, ago: 12, err: 0, http: 200, ok: 7, fail: 0, heap: 180000, psram: 7000000, up: 4000, im: ims });
   const em = o => setTimeout(() => onRx('\n' + JSON.stringify(o) + '\n'), 30);
   window.__demo = { dev, disp, cfg, get wifi() { return wifi; }, get ims() { return ims; } };
@@ -991,9 +1049,23 @@ function startDemo() {
         if (args.r === await hmacHex(dev.K, msg)) { const ks = await hmac(dev.K, 'key-enc|' + dev.nonce); dev.K = fromHex(args.c).map((b, i) => b ^ ks[i]); dev.user = args.nu; dev.salt = args.ns; dev.nonce = ''; em({ t: 'passwd', ok: 1 }); } else { dev.nonce = ''; em({ t: 'passwd', ok: 0, err: 'creds' }); }
       }
       else if (verb === 'name') { cfg.h = args.h; em({ t: 'name', ok: 1 }); em(cfg); }
+      else if (verb === 'ota') {
+        const ok = args.r === await hmacHex(dev.K, 'ota|' + dev.nonce + '|' + args.s + '|' + args.h); dev.nonce = '';
+        if (!ok) em({ t: 'ota', st: 'err', err: 'creds' }); else { otaM = { size: +args.s, hash: args.h, got: 0, parts: [] }; em({ t: 'ota', st: 'ready', chunk: 500, win: 16384 }); }
+      }
+      else if (verb === 'ota_abort') { otaM = null; }
       else if (verb === 'img') { up = { s: +args.s, w: +args.w, h: +args.h, got: 0 }; em({ t: 'img', st: 'ready', chunk: 240 }); }
       else if (verb === 'imgdel') { ims[+args.s - 1] = [0, 0]; em(stat()); }
       else if (verb === 'logout') { authed = false; }
+    },
+    writeOta: async b => {
+      if (!otaM) return; const off = b[0] | (b[1] << 8) | (b[2] << 16) | (b[3] << 24); if (off !== otaM.got) { em({ t: 'ota', st: 'err', err: 'order' }); otaM = null; return; }
+      otaM.parts.push(b.slice(4)); const prev = otaM.got; otaM.got += b.length - 4;
+      if (Math.floor(otaM.got / 16384) > Math.floor(prev / 16384) || otaM.got === otaM.size) em({ t: 'ota', st: 'ack', off: otaM.got });
+      if (otaM.got === otaM.size) {
+        const all = new Uint8Array(otaM.size); let o = 0; otaM.parts.forEach(x => { all.set(x, o); o += x.length; });
+        const hash = toHex(await sha256(all)); window.__demo.ota = { ok: hash === otaM.hash, size: otaM.size }; em(hash === otaM.hash ? { t: 'ota', st: 'done' } : { t: 'ota', st: 'err', err: 'hash' }); otaM = null;
+      }
     },
     writeImg: async b => {
       if (!up) return; const off = b[0] | (b[1] << 8) | (b[2] << 16) | (b[3] << 24); if (off !== up.got) return; up.got += b.length - 4;
