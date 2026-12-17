@@ -1,24 +1,58 @@
 # Contador de Seguidores do TikTok em displays redondos (ESP32 + GC9A01)
 
+![Licença: GPL v3](https://img.shields.io/badge/licen%C3%A7a-GPL%20v3-blue)
+![Plataforma: ESP32](https://img.shields.io/badge/plataforma-ESP32-red)
+![Configuração: Bluetooth LE](https://img.shields.io/badge/configura%C3%A7%C3%A3o-Bluetooth%20LE-informational)
+
 Mostra o número de seguidores de um perfil do TikTok em **dois displays redondos GC9A01 (240×240)** da placa *Devil's Eye V6.0* (`LL-CARDIS-M V1.1`, ESP32-D0WD-V3). Toda a configuração é feita por **Bluetooth LE**, a partir de uma **página web hospedada no GitHub Pages**, protegida por **login e senha** (desafio-resposta HMAC-SHA256: a senha nunca trafega).
 
-> [!IMPORTANT]
-> **Estado dos testes:** o firmware **não foi compilado na Arduino IDE nem testado em uma placa real**; a página foi testada só em modo demonstração (placa simulada). Pode haver erros de compilação (nomes de fontes da LovyanGFX, mudanças de API do NimBLE) e ajustes de hardware. Veja "Estado dos testes".
+O firmware é **um único arquivo `.ino`**; a página de controle é um único `index.html`, sem servidor e sem conta em nuvem: os dados vão do seu navegador direto para a placa.
+
+**Sumário:** [Funcionalidades](#funcionalidades) · [Como funciona](#como-funciona) · [Hardware](#hardware) · [Instalação](#instalação) · [Primeiros passos](#primeiros-passos) · [Personalização](#personalização) · [Segurança](#segurança) · [Limitações](#limitações) · [Solução de problemas](#solução-de-problemas) · [Protocolo](#para-desenvolvedores-protocolo) · [Estado dos testes](#estado-dos-testes) · [Licença](#licença)
+
+> [!NOTE]
+> Compilação na Arduino IDE e funcionamento na placa (displays, Bluetooth, Wi-Fi e leitura do TikTok) **foram testados e estão OK**. Os detalhes estão em [Estado dos testes](#estado-dos-testes).
 
 ## Funcionalidades
 
-- Usuário do TikTok (o "@"), fonte dos dados e **intervalo de atualização** (mín. 15 s) escolhidos pela página.
+**Dados**
+- Usuário do TikTok (o "@"), fonte dos dados e **intervalo de atualização** (mínimo de 15 s), tudo pela página.
+- Fontes: perfil do TikTok (página *embed*), **URL personalizada** (qualquer JSON seu, com `{u}` no lugar do usuário) ou **número manual**.
+- **Último número salvo:** ao ligar, o display já mostra o último valor conhecido do perfil, sem passar por "---".
+
+**Rede**
 - **Wi-Fi** configurado pela página (busca de redes; a senha vai **cifrada** pelo Bluetooth).
-- **Telas iguais ou diferentes**; edição separada, copiar tela 1 → 2.
-- Personalização: 14 fontes, tamanho, cor, posição de número/rótulo/usuário/texto livre; fundo sólido ou degradê (vertical, horizontal, diagonal, radial); imagem de fundo; ícones vetoriais (nota, coração, estrela, pessoa) ou **sua própria imagem**; anéis de borda; arco de meta; sombra; rotação; brilho; separador de milhar; abreviação (12,3K / 12,3 mil); animação de contagem.
-- **Animações (GIF e vídeo curto)** como fundo, em loop, com o número e os textos por cima: a página converte o arquivo em quadros JPEG 240×240 (até 4 animações; 12 a 20 quadros por segundo). Cada display pode ter a sua animação no modo "diferentes".
-- Biblioteca de 4 imagens (conversão para RGB565 no navegador; magenta = transparente).
+- **Conexão rápida:** a placa lembra o roteador e o canal da última conexão e conecta direto neles.
+
+**Aparência**
+- **Telas iguais ou diferentes**, com edição separada e cópia da tela 1 para a 2.
+- 14 fontes; tamanho, cor e posição do número, rótulo, usuário e texto livre.
+- Fundo sólido ou degradê (vertical, horizontal, diagonal, radial) e imagem de fundo.
+- Ícones vetoriais (nota, coração, estrela, pessoa) ou **a sua própria imagem**.
+- Anéis de borda, arco de meta, sombra, rotação, brilho, separador de milhar, abreviação (12,3K / 12,3 mil) e animação de contagem.
+- Biblioteca de 4 imagens (convertidas para RGB565 no navegador; magenta = transparente).
+- **Animações (GIF e vídeo curto)** como fundo, em loop, com o número e os textos por cima: a página converte o arquivo em quadros JPEG 240×240 (até 4 animações, 12 a 20 quadros por segundo). Cada display pode ter a sua no modo "diferentes".
+
+**Manutenção**
 - **Atualização do firmware pelo ar (OTA) por Bluetooth**, com conferência de SHA-256 antes de ativar.
-- Troca de usuário/senha, nome Bluetooth, "manter conectado", reconexão automática, modo demonstração (`?demo`).
+- Troca de usuário e senha, nome Bluetooth, "manter conectado", reconexão automática e modo demonstração (`?demo`).
+
+## Como funciona
+
+```
+ Navegador (GitHub Pages)  ──Bluetooth LE──►  ESP32  ──Wi-Fi/HTTPS──►  TikTok (página embed)
+   login, ajustes, imagens                      │
+                                                └──SPI──►  2 displays GC9A01
+```
+
+- **Leitura do TikTok:** a placa baixa `tiktok.com/embed/@usuario` (uma página leve, a que funciona na prática) e extrai o `followerCount`. É um único pedido por atualização. Se falhar, tenta de novo em até 60 s.
+- **Partida rápida:** o Wi-Fi começa a conectar logo depois de o display ser desenhado, enquanto o Bluetooth ainda está subindo. A cada leitura bem-sucedida a placa guarda o número (por perfil, e só grava quando ele muda, para poupar a flash). A página mostra "último valor salvo; atualizando…" até chegar o número novo.
+- **Atalho do Wi-Fi:** na primeira conexão a placa guarda o roteador e o canal. Nas seguintes pula a busca de redes. Se o atalho não funcionar em 8 s (trocou de roteador ou de canal), ela volta ao modo normal sozinha.
+- **Bluetooth e Wi-Fi** dividem o mesmo rádio; o firmware reduz a potência do Wi-Fi e usa a economia de energia dele para o Bluetooth não passar fome.
 
 ## Hardware
 
-Placa `LL-CARDIS-M V1.1` com ESP32-D0WD-V3 (16 MB flash, 8 MB PSRAM) e displays `LL-CARDIS-D V1.1`. Pinos (extraídos do firmware original):
+Placa `LL-CARDIS-M V1.1` com ESP32-D0WD-V3 (16 MB de flash, 8 MB de PSRAM) e displays `LL-CARDIS-D V1.1`. Pinos (extraídos do firmware original):
 
 | Sinal | GPIO |
 |---|---|
@@ -29,78 +63,112 @@ Placa `LL-CARDIS-M V1.1` com ESP32-D0WD-V3 (16 MB flash, 8 MB PSRAM) e displays 
 | CS (display 1) | 27 |
 | CS (display 2) | configurável (padrão 13) |
 
-## Ligações (telas independentes)
+### Ligações (telas independentes)
 
-De fábrica **todos os pinos dos dois conectores estão em paralelo**, então os dois displays mostram a mesma imagem. Para telas diferentes: levante/isole o fio **CS** de um dos conectores e ligue-o a um GPIO livre (o pad **P20**, que se supõe ser o GPIO13, ou o P24, supostamente GPIO4). **Confirme com o multímetro**, medindo continuidade do pad até o pino do chip (GPIO13 = pino 20, GPIO4 = pino 24 do QFN48). Depois escolha o pino na aba *Dispositivo* (a placa reinicia). Nunca deixe o GPIO12 em nível alto na inicialização.
+De fábrica **todos os pinos dos dois conectores estão em paralelo**, então os dois displays mostram a mesma imagem. Para telas diferentes, levante/isole o fio **CS** de um dos conectores e ligue-o a um GPIO livre (o pad **P20**, que se supõe ser o GPIO13, ou o P24, supostamente GPIO4).
 
-## Bibliotecas e Arduino IDE
-
-- Bibliotecas: **LovyanGFX** e **NimBLE-Arduino 2.x** (o resto vem com o pacote ESP32).
-- Placa: *ESP32 Dev Module*; Flash Size 16MB; **PSRAM: Enabled**; Upload Speed 230400 (ou 512000).
-- **Partition Scheme:** o projeto inclui `tiktok_followers_display/partitions.csv`. Deixado na pasta do `.ino`, a Arduino IDE o usa no lugar do menu: dois aplicativos de 3 MB (OTA) e cerca de 9,9 MB de arquivos (partição `spiffs`, usada como LittleFS) para imagens e animações. Sem o arquivo, escolha no menu `8M with spiffs (3MB APP/1.5MB SPIFFS)` (só 1,5 MB para arquivos: cabem poucos segundos de animação). Não servem esquemas *No OTA* (Huge APP…) nem *FATFS*. A tabela só muda por gravação com cabo.
-- Se uma fonte não compilar, comente a linha dela na tabela `FONTS` e ajuste `NUM_FONTS`.
+**Confirme com o multímetro**, medindo a continuidade do pad até o pino do chip (GPIO13 = pino 20, GPIO4 = pino 24 do QFN48). Depois escolha o pino na aba *Dispositivo* (a placa reinicia). Nunca deixe o GPIO12 em nível alto na inicialização.
 
 ## Instalação
 
+### 1. Bibliotecas e Arduino IDE
+
+- Bibliotecas: **LovyanGFX** e **NimBLE-Arduino 2.x** (o resto vem com o pacote ESP32).
+- Placa: *ESP32 Dev Module*; Flash Size **16MB**; **PSRAM: Enabled**; Upload Speed 230400 (ou 512000).
+- **Partition Scheme:** o projeto inclui `tiktok_followers_display/partitions.csv`. Deixado na pasta do `.ino`, a Arduino IDE o usa no lugar do menu: dois aplicativos de 3 MB (permitem OTA) e cerca de 9,9 MB de arquivos (partição `spiffs`, usada como LittleFS) para imagens e animações.
+  - Sem o arquivo, escolha no menu `8M with spiffs (3MB APP/1.5MB SPIFFS)` (só 1,5 MB para arquivos: cabem poucos segundos de animação).
+  - Não servem esquemas *No OTA* (Huge APP…) nem *FATFS*.
+  - A tabela de partições só muda por gravação com cabo.
+- Se uma fonte não compilar, comente a linha dela na tabela `FONTS` e ajuste `NUM_FONTS`.
+
+### 2. Gravação na placa original
+
 1. Abra `tiktok_followers_display/tiktok_followers_display.ino`.
-2. Para gravar na placa original: ligue o pad `DTR` ao GND e o pad `RTS` ao 3V3 da placa, conecte o adaptador USB-serial (TX↔RX cruzados, GND comum), alimente a placa, grave, **remova os fios** e reinicie a alimentação. (**Faça backup da flash original antes**, com `esptool read-flash`.)
-3. **Atualizações seguintes (OTA):** *Sketch → Exportar Binário Compilado*, abra a aba *Dispositivo* da página e envie o arquivo `tiktok_followers_display.ino.bin` (não o `merged`, `bootloader` ou `partitions`). Leva alguns minutos; a placa confere o SHA-256, ativa a nova versão e reinicia. Se falhar antes do fim, a versão atual continua. Um programa defeituoso, porém, exige gravação por cabo.
-4. Login de fábrica: `admin` / `mudar123`. **Troque na primeira vez.**
+2. **Faça backup da flash original antes** (`esptool read-flash`).
+3. Ligue o pad `DTR` ao GND e o pad `RTS` ao 3V3 da placa, conecte o adaptador USB-serial (TX↔RX cruzados, GND comum) e alimente a placa.
+4. Grave pela Arduino IDE, **remova os fios** e reinicie a alimentação.
 
-## GitHub Pages
+### 3. Atualizações seguintes (OTA)
 
-Publique a pasta `docs/` (Settings → Pages → Branch `main`, pasta `/docs`). A página exige HTTPS (Web Bluetooth).
+*Sketch → Exportar Binário Compilado*, abra a aba *Dispositivo* da página e envie o arquivo `tiktok_followers_display.ino.bin` (não o `merged`, o `bootloader` ou o `partitions`). Leva alguns minutos; a placa confere o SHA-256, ativa a nova versão e reinicia. Se falhar antes do fim, a versão atual continua. Um programa defeituoso, porém, exige gravação por cabo.
 
-## Navegadores
+### 4. Página no GitHub Pages
 
-Chrome e Edge (Windows, macOS, Linux, ChromeOS, Android). Firefox e Safari não têm Web Bluetooth; no iPhone, use o app Bluefy.
+Publique a pasta `docs/` (*Settings → Pages →* Branch `main`, pasta `/docs`). A página exige HTTPS (Web Bluetooth).
 
-## O que dá para mudar
+**Navegadores:** Chrome e Edge (Windows, macOS, Linux, ChromeOS, Android). Firefox e Safari não têm Web Bluetooth; no iPhone, use o app Bluefy.
 
-Pela página: tudo acima. No código (início do `.ino`): pinos, frequência SPI, `PANEL_INVERT`/`PANEL_RGB_ORDER`, nome BLE, potência, `MIN_INTERVAL_S`, `RESET_AUTH_ON_BOOT` (volta ao login de fábrica).
+## Primeiros passos
+
+1. Ligue a placa, abra a página e toque em **Conectar por Bluetooth**; escolha `TikTok-Display`.
+2. Entre com o login de fábrica `admin` / `mudar123` e **troque a senha** na aba *Dispositivo*.
+3. Na aba *Wi-Fi*, escolha a rede e digite a senha.
+4. Na aba *Perfil*, informe o usuário do TikTok e o intervalo de atualização.
+5. Nas abas *Aparência* e *Imagens*, deixe o visual do seu jeito. Para ver tudo sem a placa, abra a página com `?demo`.
+
+Marcando "Manter conectado neste aparelho", a página guarda o login e entra sozinha nas próximas vezes (ela tenta reabrir a placa já autorizada; se o navegador não permitir, basta tocar em Conectar e escolher a placa).
+
+## Personalização
+
+Pela página: tudo o que está em [Funcionalidades](#funcionalidades). No código (início do `.ino`): pinos, frequência SPI, `PANEL_INVERT` / `PANEL_RGB_ORDER`, nome BLE, potência do Wi-Fi, `MIN_INTERVAL_S`, `DEBUG_SERIAL` e `RESET_AUTH_ON_BOOT` (volta ao login de fábrica).
 
 ## Segurança
 
-- Login por desafio-resposta; nonce de uso único (30 s); bloqueio após 5 falhas (15 s dobrando, máx. 5 min); a autorização vale só para a conexão BLE.
-- A senha do Wi-Fi e a nova chave de senha viajam cifradas por fluxo derivado da chave do login e do nonce. O Bluetooth em si **não** é pareado/cifrado: quem estiver perto vê o tráfego (mas não a senha). Não é projeto para dados críticos.
-- "Manter conectado" guarda no navegador a chave derivada: use só em aparelho seu.
-- HTTPS do TikTok é acessado **sem validar o certificado** (`setInsecure`).
+- Login por desafio-resposta; nonce de uso único (30 s); bloqueio após 5 falhas (15 s dobrando, máximo de 5 min); a autorização vale só para a conexão BLE.
+- A senha do Wi-Fi e a nova chave de senha viajam cifradas por um fluxo derivado da chave do login e do nonce. O Bluetooth em si **não** é pareado nem cifrado: quem estiver perto vê o tráfego (mas não a senha). Não é projeto para dados críticos.
+- "Manter conectado" guarda no navegador a chave derivada (não a senha): use só em aparelho seu.
+- O HTTPS do TikTok é acessado **sem validar o certificado** (`setInsecure`).
 
 ## Limitações
 
-- **Fonte dos dados frágil (confirmada na prática):** o TikTok não tem API pública gratuita. A placa lê a página pública do perfil e procura `followerCount`. O TikTok pode bloquear, exigir verificação ou mudar a página, e isso pode ir contra os termos de uso dele. Alternativa: *URL personalizada* para qualquer JSON próprio (use `{u}` para o usuário).
-- **Animações:** só JPEG *baseline* (a página já gera assim); sem som; o controle de brilho não afeta o vídeo; a velocidade real depende do conteúdo (quadros grandes = menos quadros por segundo). Perde-se a transparência do GIF. A conversão no navegador usa `ImageDecoder` (GIF/WebP) e `<video>` (MP4/WebM): use Chrome ou Edge no computador.
-- O OTA não tem *rollback* automático (e não há assinatura do firmware: quem tem o login pode gravar qualquer programa). O logotipo do TikTok **não** é incluído: envie a sua própria imagem como ícone.
-- Texto de fontes só-dígitos (7 segmentos, dígitos grandes) mostra só números.
-- Prévia da página é aproximada (as fontes reais da placa são bitmap).
+- **Fonte dos dados frágil:** o TikTok não tem API pública gratuita. A placa lê a página pública *embed* do perfil e procura `followerCount`. O TikTok pode bloquear, exigir verificação ou mudar a página, e isso pode ir contra os termos de uso dele. Alternativa estável: *URL personalizada* para um JSON próprio.
+- **Animações:** só JPEG *baseline* (a página já gera assim); sem som; o brilho não afeta o vídeo; a velocidade real depende do conteúdo (quadros grandes = menos quadros por segundo). Perde-se a transparência do GIF. A conversão usa `ImageDecoder` (GIF/WebP) e `<video>` (MP4/WebM): use Chrome ou Edge no computador.
+- O OTA não tem *rollback* automático, e não há assinatura do firmware: quem tem o login pode gravar qualquer programa.
+- O logotipo do TikTok **não** é incluído: envie a sua própria imagem como ícone.
+- Fontes só de dígitos (7 segmentos, dígitos grandes) mostram apenas números.
+- A prévia da página é aproximada (as fontes reais da placa são bitmap).
 
 ## Solução de problemas
 
-- *Não aparece "TikTok-Display":* reinicie a placa; confira que o Bluetooth está ligado e a página em HTTPS.
-- *Imagens "FS não iniciou":* esquema de partição sem `SPIFFS`.
-- *Cores trocadas/negativo:* ajuste `PANEL_RGB_ORDER` / `PANEL_INVERT`.
-- *Tela em branco ou lixo:* reduza `SPI_FREQ_HZ` para 20000000.
-- *Segundo display igual ao primeiro:* o CS ainda está em paralelo.
-- *"o TikTok respondeu, mas sem o número" / "bloqueou ou pediu verificação":* na fonte "perfil do TikTok" a placa lê a página "embed" do perfil (`/embed/@usuario`), que é leve e a que funciona na prática. Se ela falhar, o TikTok está barrando a placa (comum: ele reconhece clientes que não são navegadores, ou limita o seu IP). O monitor serial (115200, fios DTR/RTS removidos) mostra, em cada tentativa, o código, os bytes lidos e o início da resposta (`FETCH ...`): cole-o num issue para investigar. Não ajuda diminuir o intervalo: o TikTok limita pedidos por hora. A saída estável é a **URL personalizada**: aponte para um serviço seu (ou de terceiros, respeitando os termos dele) que devolva JSON com o número, por exemplo `{"followerCount":12345}`; informe o nome do campo na página.
-- *O Bluetooth cai ou some depois de ligar o Wi-Fi:* o firmware 1.1 reduz a potência do Wi-Fi, liga a economia de energia dele (Wi-Fi e Bluetooth dividem o rádio), aumenta o timeout da conexão BLE para 10 s, faz buscas de rede mais curtas e refaz o anúncio Bluetooth se ele parar. Se ainda acontecer, abra o monitor serial a 115200 (com os fios DTR/RTS **removidos**) e leia a linha "Ultimo reinicio" e as mensagens `BLE:`/`WiFi:`: *brownout* indica fonte fraca; *panic*, erro de programa (mande o texto). Defina `DEBUG_SERIAL 0` para silenciar.
-- *Esqueci a senha:* `RESET_AUTH_ON_BOOT 1`, grave, entre com o login de fábrica, troque, volte para 0.
+| Sintoma | O que fazer |
+|---|---|
+| Não aparece "TikTok-Display" | Reinicie a placa; confira que o Bluetooth está ligado e a página em HTTPS. |
+| Imagens: "FS não iniciou" | O esquema de partição não tem `SPIFFS`. Use o `partitions.csv` do projeto. |
+| Cores trocadas ou negativo | Ajuste `PANEL_RGB_ORDER` / `PANEL_INVERT`. |
+| Tela em branco ou com lixo | Reduza `SPI_FREQ_HZ` para 20000000. |
+| Segundo display igual ao primeiro | O CS ainda está em paralelo (veja [Ligações](#ligações-telas-independentes)). |
+| Fica pedindo login mesmo com "Manter conectado" | O navegador não reabre o Bluetooth sozinho: toque em Conectar e escolha a placa; o login entra sem senha. "Sair" e a troca de senha apagam o login salvo. |
+| Esqueci a senha | Defina `RESET_AUTH_ON_BOOT 1`, grave, entre com o login de fábrica, troque a senha e volte para 0. |
+
+**"O TikTok respondeu, mas sem o número" / "bloqueou ou pediu verificação".** O TikTok reconhece clientes que não são navegadores e pode limitar o seu IP. Diminuir o intervalo não ajuda: ele limita pedidos por hora. O monitor serial (115200, com os fios DTR/RTS **removidos**) mostra em cada tentativa o código, os bytes lidos e o início da resposta (linhas `FETCH ...`); cole-as num issue para investigar. A saída estável é a **URL personalizada**: aponte para um serviço seu (ou de terceiros, respeitando os termos dele) que devolva JSON como `{"followerCount":12345}` e informe o nome do campo na página.
+
+**O Bluetooth cai ou some depois de ligar o Wi-Fi.** O firmware reduz a potência do Wi-Fi, liga a economia de energia dele, usa timeout de 10 s na conexão BLE, faz buscas de rede mais curtas e refaz o anúncio Bluetooth se ele parar. Se ainda acontecer, abra o monitor serial a 115200 e leia a linha "Ultimo reinicio" e as mensagens `BLE:` / `WiFi:`: *brownout* indica fonte fraca; *panic*, erro de programa (mande o texto). Defina `DEBUG_SERIAL 0` para silenciar.
 
 ## Para desenvolvedores (protocolo)
 
-Serviço `7a3c0000-5e1d-4b8a-9c2f-6d4e8b1a30f5`; características `…0001` CMD (escrita: `verbo chave=valor&…`, ≤512 B), `…0002` EVT (notificação: JSON entre `\n`), `…0003` IMG (escrita: offset LE32 + dados), `…0004` OTA (idem, para o firmware), `…0005` VID (idem, para animações).
+Serviço `7a3c0000-5e1d-4b8a-9c2f-6d4e8b1a30f5`; características:
 
-- Login: `nonce` → `{salt,nonce}`; `K = KDF(salt,user,pass)` (SHA256 de `salt:user:pass` + 1999× `SHA256(h‖salt)`); `auth u=&r=HMAC(K,"auth|"+nonce)`.
-- Comandos após login: `all`, `cfg`, `disp d=`, `resetd`, `wifi` (cifrado), `wifi_clear`, `scan`, `fetch`, `passwd`, `name`, `img`, `img_abort`, `imgdel`, `ota`, `ota_abort`, `vid`, `vid_abort`, `viddel`, `reboot`, `logout`, `status`.
-- OTA: `nonce`, depois `ota s=<bytes>&h=<sha256>&r=HMAC(K,"ota|"+nonce+"|"+s+"|"+h)`; a placa responde `ready` (tamanho do pedaço, janela de 16 KB); a página envia pedaços na característica OTA e espera os `ack` a cada 16 KB; fim: `done` ou `err`.
-- Animações: `vid s=<espaço>&n=<bytes>&f=<quadros>&r=<fps>` → `ready`; pedaços na característica VID com `ack` a cada 16 KB; fim `done`/`err`. Arquivo `.tkv`: `TKV1`, quadros (u16 LE), fps (u8), 0; depois, por quadro, tamanho (u32 LE) + JPEG baseline 240×240.
+| UUID | Nome | Uso |
+|---|---|---|
+| `…0001` | CMD | escrita: `verbo chave=valor&…` (≤ 512 B) |
+| `…0002` | EVT | notificação: JSON entre `\n` |
+| `…0003` | IMG | escrita: offset LE32 + dados (imagens) |
+| `…0004` | OTA | idem, para o firmware |
+| `…0005` | VID | idem, para animações |
+
+- **Login:** `nonce` → `{salt,nonce}`; `K = KDF(salt,user,pass)` (SHA-256 de `salt:user:pass` e 1999× `SHA256(h‖salt)`); `auth u=&r=HMAC(K,"auth|"+nonce)`.
+- **Comandos após o login:** `all`, `cfg`, `disp d=`, `resetd`, `wifi` (cifrado), `wifi_clear`, `scan`, `fetch`, `passwd`, `name`, `img`, `img_abort`, `imgdel`, `ota`, `ota_abort`, `vid`, `vid_abort`, `viddel`, `reboot`, `logout`, `status`.
+- **OTA:** `nonce`, depois `ota s=<bytes>&h=<sha256>&r=HMAC(K,"ota|"+nonce+"|"+s+"|"+h)`; a placa responde `ready` (tamanho do pedaço, janela de 16 KB); a página envia pedaços na característica OTA e espera os `ack` a cada 16 KB; o fim é `done` ou `err`.
+- **Animações:** `vid s=<espaço>&n=<bytes>&f=<quadros>&r=<fps>` → `ready`; pedaços na característica VID com `ack` a cada 16 KB; fim `done` / `err`. Arquivo `.tkv`: `TKV1`, quadros (u16 LE), fps (u8), 0; depois, por quadro, tamanho (u32 LE) + JPEG baseline 240×240.
+- **Status (`stat`):** inclui o último erro (`err`: 1 sem Wi-Fi, 2 sem usuário/URL, 3 rede/TLS, 4 HTTP, 5 sem o número, 6 pouca memória, 7 bloqueio/verificação), o código HTTP, os bytes lidos (`lb`), a origem do número (`ls`) e se ele veio da memória (`ca`).
 - Textos são enviados em hexadecimal; cores como `rrggbb`.
 
 ## Estrutura
 
 ```
 tiktok_followers_display/tiktok_followers_display.ino   firmware (arquivo único)
+tiktok_followers_display/partitions.csv                  tabela de partições (OTA + ~9,9 MB de arquivos)
 docs/index.html, docs/sw.js                              página de controle
-tiktok_followers_display/partitions.csv                   tabela de partições (OTA + ~9,9 MB de arquivos)
 README.md, LICENSE
 ```
 
@@ -108,15 +176,15 @@ README.md, LICENSE
 
 | Item | Resultado |
 |---|---|
+| **Compilação do `.ino` na Arduino IDE** | **OK** |
+| **Funcionamento na placa (displays, BLE, Wi-Fi, TikTok)** | **OK** |
 | Leitor de `followerCount` e formatação de números (compilados no PC) | OK |
 | Derivação de chave/HMAC: JavaScript × código C++ do firmware | resultados idênticos |
 | Página em Chrome (modo demonstração): login, Wi-Fi cifrado, troca de senha, envio de imagem, telas diferentes | OK |
 | OTA na página (arquivo inválido recusado, envio em pedaços com confirmações, SHA-256 conferido pela placa simulada) | OK |
 | Animações: conversão de GIF e WebM no Chrome, envio em pedaços, arquivo `.tkv` lido pela lógica do player do firmware (compilada no PC): 15 fps, loop, quadros JPEG baseline | OK |
-| **Player e envio de animações no firmware**: código escrito, não compilado | **não testado** |
-| **OTA no firmware (`Update`, buffer circular, SHA-256)**: código escrito, não compilado | **não testado** |
-| **Compilação do `.ino` na Arduino IDE** | **não testada** |
-| **Funcionamento na placa (displays, BLE, Wi-Fi, TikTok)** | **não testado** |
+| Página em celular de 360 px de largura (sem rolagem horizontal em nenhuma aba) | OK |
+| Envio de animação e OTA **pela placa real** (gravação em arquivo, `Update`, SHA-256) | ainda não verificado separadamente |
 
 ## Autoria
 
@@ -128,11 +196,4 @@ Igor Isaias Banlian, com a ajuda do Claude Sonnet 5.5 (Anthropic). Copyright (C)
 
 ## Créditos
 
-[LovyanGFX](https://github.com/lovyan03/LovyanGFX), [NimBLE-Arduino](https://github.com/h2zero/NimBLE-Arduino), núcleo Arduino-ESP32 (Espressif).
-
-
-## Partida rápida
-
-- **Último número salvo:** a cada leitura bem-sucedida a placa guarda o número (por perfil; só grava quando ele muda, para poupar a flash). Ao ligar, o display já mostra esse valor, sem passar por "---", e a página indica "último valor salvo; atualizando…" até chegar o número novo.
-- **Wi-Fi mais rápido:** a placa lembra o roteador e o canal da última conexão e tenta direto neles (pulando a busca de redes). Se não funcionar em 8 s (trocou o roteador ou o canal), ela volta ao modo normal sozinha.
-- O Wi-Fi começa a conectar logo após desenhar o display, enquanto o Bluetooth ainda está subindo.
+[LovyanGFX](https://github.com/lovyan03/LovyanGFX), [NimBLE-Arduino](https://github.com/h2zero/NimBLE-Arduino) e o núcleo Arduino-ESP32 (Espressif).
