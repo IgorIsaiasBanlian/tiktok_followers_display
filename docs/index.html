@@ -629,8 +629,7 @@ const pending = [{}, {}];
 let flushTimer = null;
 const cfgPending = {};
 function encVal(item, v) {
-  if (item.type === 'text') return strHex(String(v));
-  return String(v);
+  return String(v);            // os textos já chegam aqui em hexadecimal (setDisp guarda strHex(texto))
 }
 function setDisp(d, k, v, immediate) {
   S.disp[d][k] = v; pending[d][k] = v;
