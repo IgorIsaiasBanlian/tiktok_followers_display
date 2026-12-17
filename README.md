@@ -11,6 +11,7 @@ Mostra o número de seguidores de um perfil do TikTok em **dois displays redondo
 - **Wi-Fi** configurado pela página (busca de redes; a senha vai **cifrada** pelo Bluetooth).
 - **Telas iguais ou diferentes**; edição separada, copiar tela 1 → 2.
 - Personalização: 14 fontes, tamanho, cor, posição de número/rótulo/usuário/texto livre; fundo sólido ou degradê (vertical, horizontal, diagonal, radial); imagem de fundo; ícones vetoriais (nota, coração, estrela, pessoa) ou **sua própria imagem**; anéis de borda; arco de meta; sombra; rotação; brilho; separador de milhar; abreviação (12,3K / 12,3 mil); animação de contagem.
+- **Animações (GIF e vídeo curto)** como fundo, em loop, com o número e os textos por cima: a página converte o arquivo em quadros JPEG 240×240 (até 4 animações; 12 a 20 quadros por segundo). Cada display pode ter a sua animação no modo "diferentes".
 - Biblioteca de 4 imagens (conversão para RGB565 no navegador; magenta = transparente).
 - **Atualização do firmware pelo ar (OTA) por Bluetooth**, com conferência de SHA-256 antes de ativar.
 - Troca de usuário/senha, nome Bluetooth, "manter conectado", reconexão automática, modo demonstração (`?demo`).
@@ -36,7 +37,7 @@ De fábrica **todos os pinos dos dois conectores estão em paralelo**, então os
 
 - Bibliotecas: **LovyanGFX** e **NimBLE-Arduino 2.x** (o resto vem com o pacote ESP32).
 - Placa: *ESP32 Dev Module*; Flash Size 16MB; **PSRAM: Enabled**; Upload Speed 230400 (ou 512000).
-- **Partition Scheme: `8M with spiffs (3MB APP/1.5MB SPIFFS)`**: dois espaços de aplicativo (necessário para o OTA) e a partição `spiffs` (as imagens usam LittleFS nela). Não servem esquemas *No OTA* (Huge APP, Large APP…) nem *FATFS*.
+- **Partition Scheme:** o projeto inclui `tiktok_followers_display/partitions.csv`. Deixado na pasta do `.ino`, a Arduino IDE o usa no lugar do menu: dois aplicativos de 3 MB (OTA) e cerca de 9,9 MB de arquivos (partição `spiffs`, usada como LittleFS) para imagens e animações. Sem o arquivo, escolha no menu `8M with spiffs (3MB APP/1.5MB SPIFFS)` (só 1,5 MB para arquivos: cabem poucos segundos de animação). Não servem esquemas *No OTA* (Huge APP…) nem *FATFS*. A tabela só muda por gravação com cabo.
 - Se uma fonte não compilar, comente a linha dela na tabela `FONTS` e ajuste `NUM_FONTS`.
 
 ## Instalação
@@ -67,7 +68,8 @@ Pela página: tudo acima. No código (início do `.ino`): pinos, frequência SPI
 
 ## Limitações
 
-- **Fonte dos dados frágil:** o TikTok não tem API pública gratuita. A placa lê a página pública do perfil e procura `followerCount`. O TikTok pode bloquear, exigir verificação ou mudar a página, e isso pode ir contra os termos de uso dele. Alternativa: *URL personalizada* para qualquer JSON próprio (use `{u}` para o usuário).
+- **Fonte dos dados frágil (confirmada na prática):** o TikTok não tem API pública gratuita. A placa lê a página pública do perfil e procura `followerCount`. O TikTok pode bloquear, exigir verificação ou mudar a página, e isso pode ir contra os termos de uso dele. Alternativa: *URL personalizada* para qualquer JSON próprio (use `{u}` para o usuário).
+- **Animações:** só JPEG *baseline* (a página já gera assim); sem som; o controle de brilho não afeta o vídeo; a velocidade real depende do conteúdo (quadros grandes = menos quadros por segundo). Perde-se a transparência do GIF. A conversão no navegador usa `ImageDecoder` (GIF/WebP) e `<video>` (MP4/WebM): use Chrome ou Edge no computador.
 - O OTA não tem *rollback* automático (e não há assinatura do firmware: quem tem o login pode gravar qualquer programa). O logotipo do TikTok **não** é incluído: envie a sua própria imagem como ícone.
 - Texto de fontes só-dígitos (7 segmentos, dígitos grandes) mostra só números.
 - Prévia da página é aproximada (as fontes reais da placa são bitmap).
@@ -79,16 +81,18 @@ Pela página: tudo acima. No código (início do `.ino`): pinos, frequência SPI
 - *Cores trocadas/negativo:* ajuste `PANEL_RGB_ORDER` / `PANEL_INVERT`.
 - *Tela em branco ou lixo:* reduza `SPI_FREQ_HZ` para 20000000.
 - *Segundo display igual ao primeiro:* o CS ainda está em paralelo.
-- *"número não encontrado":* o TikTok mudou/bloqueou a página; use a URL personalizada.
+- *"o TikTok respondeu, mas sem o número" / "bloqueou ou pediu verificação":* na fonte "perfil do TikTok" a placa tenta a página do perfil e, se ela falhar, a página "embed" (`/embed/@usuario`). Se as duas falharem, o TikTok está barrando a placa (comum: ele reconhece clientes que não são navegadores, ou limita o seu IP). O monitor serial (115200, fios DTR/RTS removidos) mostra, em cada tentativa, o código, os bytes lidos e o início da resposta (`FETCH ...`): cole-o num issue para investigar. Não ajuda diminuir o intervalo: o TikTok limita pedidos por hora. A saída estável é a **URL personalizada**: aponte para um serviço seu (ou de terceiros, respeitando os termos dele) que devolva JSON com o número, por exemplo `{"followerCount":12345}`; informe o nome do campo na página.
+- *O Bluetooth cai ou some depois de ligar o Wi-Fi:* o firmware 1.1 reduz a potência do Wi-Fi, liga a economia de energia dele (Wi-Fi e Bluetooth dividem o rádio), aumenta o timeout da conexão BLE para 10 s, faz buscas de rede mais curtas e refaz o anúncio Bluetooth se ele parar. Se ainda acontecer, abra o monitor serial a 115200 (com os fios DTR/RTS **removidos**) e leia a linha "Ultimo reinicio" e as mensagens `BLE:`/`WiFi:`: *brownout* indica fonte fraca; *panic*, erro de programa (mande o texto). Defina `DEBUG_SERIAL 0` para silenciar.
 - *Esqueci a senha:* `RESET_AUTH_ON_BOOT 1`, grave, entre com o login de fábrica, troque, volte para 0.
 
 ## Para desenvolvedores (protocolo)
 
-Serviço `7a3c0000-5e1d-4b8a-9c2f-6d4e8b1a30f5`; características `…0001` CMD (escrita: `verbo chave=valor&…`, ≤512 B), `…0002` EVT (notificação: JSON entre `\n`), `…0003` IMG (escrita: offset LE32 + dados), `…0004` OTA (idem, para o firmware).
+Serviço `7a3c0000-5e1d-4b8a-9c2f-6d4e8b1a30f5`; características `…0001` CMD (escrita: `verbo chave=valor&…`, ≤512 B), `…0002` EVT (notificação: JSON entre `\n`), `…0003` IMG (escrita: offset LE32 + dados), `…0004` OTA (idem, para o firmware), `…0005` VID (idem, para animações).
 
 - Login: `nonce` → `{salt,nonce}`; `K = KDF(salt,user,pass)` (SHA256 de `salt:user:pass` + 1999× `SHA256(h‖salt)`); `auth u=&r=HMAC(K,"auth|"+nonce)`.
-- Comandos após login: `all`, `cfg`, `disp d=`, `resetd`, `wifi` (cifrado), `wifi_clear`, `scan`, `fetch`, `passwd`, `name`, `img`, `img_abort`, `imgdel`, `ota`, `ota_abort`, `reboot`, `logout`, `status`.
+- Comandos após login: `all`, `cfg`, `disp d=`, `resetd`, `wifi` (cifrado), `wifi_clear`, `scan`, `fetch`, `passwd`, `name`, `img`, `img_abort`, `imgdel`, `ota`, `ota_abort`, `vid`, `vid_abort`, `viddel`, `reboot`, `logout`, `status`.
 - OTA: `nonce`, depois `ota s=<bytes>&h=<sha256>&r=HMAC(K,"ota|"+nonce+"|"+s+"|"+h)`; a placa responde `ready` (tamanho do pedaço, janela de 16 KB); a página envia pedaços na característica OTA e espera os `ack` a cada 16 KB; fim: `done` ou `err`.
+- Animações: `vid s=<espaço>&n=<bytes>&f=<quadros>&r=<fps>` → `ready`; pedaços na característica VID com `ack` a cada 16 KB; fim `done`/`err`. Arquivo `.tkv`: `TKV1`, quadros (u16 LE), fps (u8), 0; depois, por quadro, tamanho (u32 LE) + JPEG baseline 240×240.
 - Textos são enviados em hexadecimal; cores como `rrggbb`.
 
 ## Estrutura
@@ -96,6 +100,7 @@ Serviço `7a3c0000-5e1d-4b8a-9c2f-6d4e8b1a30f5`; características `…0001` CMD 
 ```
 tiktok_followers_display/tiktok_followers_display.ino   firmware (arquivo único)
 docs/index.html, docs/sw.js                              página de controle
+tiktok_followers_display/partitions.csv                   tabela de partições (OTA + ~9,9 MB de arquivos)
 README.md, LICENSE
 ```
 
@@ -107,6 +112,8 @@ README.md, LICENSE
 | Derivação de chave/HMAC: JavaScript × código C++ do firmware | resultados idênticos |
 | Página em Chrome (modo demonstração): login, Wi-Fi cifrado, troca de senha, envio de imagem, telas diferentes | OK |
 | OTA na página (arquivo inválido recusado, envio em pedaços com confirmações, SHA-256 conferido pela placa simulada) | OK |
+| Animações: conversão de GIF e WebM no Chrome, envio em pedaços, arquivo `.tkv` lido pela lógica do player do firmware (compilada no PC): 15 fps, loop, quadros JPEG baseline | OK |
+| **Player e envio de animações no firmware**: código escrito, não compilado | **não testado** |
 | **OTA no firmware (`Update`, buffer circular, SHA-256)**: código escrito, não compilado | **não testado** |
 | **Compilação do `.ino` na Arduino IDE** | **não testada** |
 | **Funcionamento na placa (displays, BLE, Wi-Fi, TikTok)** | **não testado** |

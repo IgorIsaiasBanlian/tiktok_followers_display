@@ -1,0 +1,9 @@
+# Name,   Type, SubType,  Offset,   Size,     Flags
+# Tabela para flash de 16 MB: OTA (dois aplicativos de 3 MB) + ~9,9 MB de arquivos (imagens e animações).
+# Para usar, deixe este arquivo na mesma pasta do .ino. Só entra em vigor na gravação por cabo.
+nvs,      data, nvs,      0x9000,   0x5000,
+otadata,  data, ota,      0xe000,   0x2000,
+app0,     app,  ota_0,    0x10000,  0x300000,
+app1,     app,  ota_1,    0x310000, 0x300000,
+spiffs,   data, spiffs,   0x610000, 0x9E0000,
+coredump, data, coredump, 0xFF0000, 0x10000,

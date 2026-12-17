@@ -44,6 +44,10 @@
                       Large APP...), que não permitem OTA, e esquemas "FATFS", cuja partição tem outro nome.
     Upload Speed: 230400 (ou 512000, se funcionar)
 
+  Para guardar animações (GIF/vídeo) por mais tempo, use a tabela de partições "partitions.csv" que acompanha o
+  projeto: basta deixá-lo na MESMA pasta deste .ino (a Arduino IDE passa a usá-lo no lugar do menu). Ela mantém
+  o OTA (dois aplicativos de 3 MB) e dá cerca de 9,9 MB para arquivos. Só se grava por cabo.
+
   Atualização do firmware pelo ar (OTA, por Bluetooth): na Arduino IDE use "Sketch > Exportar Binário Compilado"
   e, na página (aba Dispositivo), envie o arquivo  tiktok_followers_display.ino.bin  (NÃO o "merged", nem o
   "bootloader", nem o "partitions"). A primeira gravação ainda precisa ser por cabo.
@@ -81,9 +85,24 @@
 #include <freertos/semphr.h>
 #include <stddef.h>
 #include <math.h>
+#include <functional>
+
+// A Arduino IDE cria sozinha os protótipos das funções e os coloca ANTES das definições dos "struct" abaixo.
+// Estas declarações antecipadas evitam o erro "'BleClient' was not declared in this scope" (e parecidos).
+struct TxtCfg;
+struct DispCfg;
+struct BleClient;
+struct BleEvent;
+struct VidPlay;
 
 // ====================== CONFIGURAÇÕES ======================
-#define FW_VERSION        "1.0.0"
+#define DEBUG_SERIAL      1           // 1 = escreve diagnósticos na serial (UART0, 115200). Ajuda a achar quedas e reinícios
+#if DEBUG_SERIAL
+#define DLOG(...) Serial.printf(__VA_ARGS__)
+#else
+#define DLOG(...) ((void)0)
+#endif
+#define FW_VERSION        "1.1.0"
 #define PROTOCOL_VERSION  1
 
 // ----- Pinos dos displays (placa LL-CARDIS-M V1.1) -----
@@ -107,6 +126,7 @@
 #define BLE_CONN_MIN_INTERVAL 12        // em unidades de 1,25 ms (12 = 15 ms)
 #define BLE_CONN_MAX_INTERVAL 24
 #define BLE_MAX_CLIENTS       3         // 1 a 3
+#define BLE_SUP_TIMEOUT       1000      // timeout de supervisão da conexão, em 10 ms (1000 = 10 s): aguenta as pausas do Wi-Fi
 #define BLE_AUTH_TIMEOUT_MS   120000UL  // quem conecta e não faz login é desconectado depois disto
 
 // ----- Login (desafio-resposta, a senha nunca trafega) -----
@@ -118,7 +138,11 @@
 #define MIN_INTERVAL_S      15          // menor intervalo de atualização aceito (segundos). Não abuse: o TikTok pode bloquear
 #define DEFAULT_INTERVAL_S  300
 #define NUM_SLOTS           4           // imagens guardadas na memória flash (cada uma de até 240x240)
+#define NUM_VIDS            4           // animações (GIF/vídeo) guardadas na flash
+#define VID_MAX_FRAME       61440       // maior quadro JPEG aceito (bytes)
+#define VID_MAX_FPS         30
 #define HTTP_TIMEOUT_MS     12000
+#define WIFI_TX_POWER       WIFI_POWER_11dBm   // potência do Wi-Fi: menos picos de corrente e menos briga com o Bluetooth (WIFI_POWER_19_5dBm = máximo)
 #define MAX_PAGE_BYTES      3500000UL   // desiste de procurar o número depois deste tamanho de resposta
 // Navegador "de verdade": o TikTok costuma recusar clientes sem User-Agent de navegador.
 #define HTTP_USER_AGENT "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
@@ -246,10 +270,10 @@ static void cfgSave() {
 // ---------------------------- Configuração de cada display ----------------------------
 // A tabela FIELDS (mais abaixo) liga cada chave curta usada na página a um campo desta estrutura.
 struct TxtCfg { uint8_t en, f, s, m; uint32_t c; int16_t x, y; char t[25]; };
-#define DISP_VER 1
+#define DISP_VER 2
 struct DispCfg {
   uint8_t  ver;
-  uint8_t  bgm, bgi, rot, sh;           // fundo, imagem de fundo, rotação, sombra do texto
+  uint8_t  bgm, bgi, rot, sh, vid;      // fundo, imagem de fundo, rotação, sombra do texto, animação de fundo
   uint8_t  rg, rgw, rg2, ar, arw;       // anel, espessura, anel fino, barra de meta, espessura
   uint8_t  ic, ics, icz;                // ícone: tipo, imagem, tamanho
   int16_t  icx, icy;
@@ -286,7 +310,7 @@ struct Field { const char* key; FT type; uint16_t off; int32_t mn, mx; uint8_t l
   {P "s", F_U8,  OFF(m.s),  3, 60, 0},              {P "c", F_RGB, OFF(m.c), 0, 0, 0}, \
   {P "x", F_I16, OFF(m.x),  -120, 120, 0},          {P "y", F_I16, OFF(m.y), -120, 120, 0}
 static const Field FIELDS[] = {
-  {"bgm", F_U8, OFF(bgm), 0, 4, 0},  {"bgi", F_U8, OFF(bgi), 0, NUM_SLOTS, 0}, {"rot", F_U8, OFF(rot), 0, 3, 0},
+  {"bgm", F_U8, OFF(bgm), 0, 4, 0},  {"bgi", F_U8, OFF(bgi), 0, NUM_SLOTS, 0}, {"rot", F_U8, OFF(rot), 0, 3, 0}, {"vid", F_U8, OFF(vid), 0, NUM_VIDS, 0},
   {"c1", F_RGB, OFF(c1), 0, 0, 0},   {"c2", F_RGB, OFF(c2), 0, 0, 0},
   {"sh", F_U8, OFF(sh), 0, 1, 0},    {"shc", F_RGB, OFF(shc), 0, 0, 0},
   {"rg", F_U8, OFF(rg), 0, 1, 0},    {"rgw", F_U8, OFF(rgw), 1, 20, 0},  {"rgc", F_RGB, OFF(rgc), 0, 0, 0},
@@ -412,6 +436,84 @@ static void imgLoad(int s) {
   f.close();
 }
 
+// ---------------------------- Animações (GIF / vídeo) ----------------------------
+// Arquivo /vidN.tkv:  "TKV1", frames (u16 LE), fps (u8), 0  e depois, para cada quadro: tamanho (u32 LE) + JPEG
+// (baseline, 240x240). A página converte o GIF/vídeo. O player lê um quadro por vez e o decodifica direto no sprite.
+// ===== VID_BEGIN =====
+struct VidInfo { uint16_t frames; uint8_t fps; uint32_t size; };
+static VidInfo vidInfo[NUM_VIDS + 1];
+static void vidPath(int s, char* out, size_t n) { snprintf(out, n, "/vid%d.tkv", s); }
+static bool vidReadHeader(File& f, uint16_t& frames, uint8_t& fps) {
+  uint8_t h[8];
+  if (f.read(h, 8) != 8) return false;
+  if (h[0] != 'T' || h[1] != 'K' || h[2] != 'V' || h[3] != '1') return false;
+  frames = (uint16_t)(h[4] | (h[5] << 8)); fps = h[6];
+  return frames >= 1 && fps >= 1 && fps <= VID_MAX_FPS;
+}
+static void vidInfoLoad(int s) {
+  vidInfo[s].frames = 0; vidInfo[s].fps = 0; vidInfo[s].size = 0;
+  if (!fsOk) return;
+  char p[20];
+  vidPath(s, p, sizeof p);
+  File f = LittleFS.open(p, "r");
+  if (!f) return;
+  uint16_t fr = 0; uint8_t fp = 0;
+  if (vidReadHeader(f, fr, fp)) { vidInfo[s].frames = fr; vidInfo[s].fps = fp; vidInfo[s].size = (uint32_t)f.size(); }
+  f.close();
+}
+struct VidPlay { File f; uint8_t slot; uint8_t tried; uint16_t frames, idx; uint8_t fps; uint32_t nextAt; uint8_t* buf; uint32_t len; };
+static VidPlay vp[2];                 // um player por display
+static bool needVid[2] = {false, false};
+static void vidClose(VidPlay& p) { if (p.f) p.f.close(); p.slot = 0; p.len = 0; }
+static bool vidOpen(VidPlay& p, int slot) {
+  vidClose(p);
+  if (!fsOk || slot < 1 || slot > NUM_VIDS || !vidInfo[slot].frames) return false;
+  char path[20];
+  vidPath(slot, path, sizeof path);
+  p.f = LittleFS.open(path, "r");
+  if (!p.f) return false;
+  uint16_t fr = 0; uint8_t fp = 0;
+  if (!vidReadHeader(p.f, fr, fp)) { p.f.close(); return false; }
+  if (!p.buf) p.buf = (uint8_t*)psAlloc(VID_MAX_FRAME);
+  if (!p.buf) { p.f.close(); return false; }
+  p.slot = (uint8_t)slot; p.frames = fr; p.fps = fp; p.idx = 0; p.nextAt = millis(); p.len = 0;
+  return true;
+}
+static bool vidNext(VidPlay& p) {
+  for (int tries = 0; tries < 2; tries++) {
+    if (p.idx >= p.frames) { p.f.seek(8); p.idx = 0; }          // fim: volta ao começo (repetição)
+    uint8_t lb[4];
+    if (p.f.read(lb, 4) != 4) { p.f.seek(8); p.idx = 0; continue; }
+    uint32_t n = (uint32_t)lb[0] | ((uint32_t)lb[1] << 8) | ((uint32_t)lb[2] << 16) | ((uint32_t)lb[3] << 24);
+    if (n == 0 || n > VID_MAX_FRAME) return false;
+    if (p.f.read(p.buf, n) != n) return false;
+    p.len = n; p.idx++;
+    return true;
+  }
+  return false;
+}
+static void vidReset() { for (int i = 0; i < 2; i++) vp[i].tried = 255; }       // força reabrir os arquivos
+static void vidDropSlot(int s) { for (int i = 0; i < 2; i++) if (vp[i].slot == s) vidClose(vp[i]); vidReset(); }
+// Chamada a cada volta do loop(): abre/fecha o arquivo conforme a configuração e avança os quadros no ritmo do fps
+static void vidTick(uint32_t now) {
+  for (int i = 0; i < 2; i++) {
+    VidPlay& p = vp[i];
+    int want = (cfg.mode == 0 && i == 1) ? 0 : dcfg[i].vid;      // no modo "iguais" só o player 0 trabalha
+    if (want != p.tried) {
+      p.tried = (uint8_t)want;
+      if (want) vidOpen(p, want); else vidClose(p);
+      needVid[i] = true;
+    }
+    if (!p.slot || (int32_t)(now - p.nextAt) < 0) continue;
+    if (!vidNext(p)) { vidClose(p); needVid[i] = true; continue; }
+    uint32_t step = 1000UL / p.fps;
+    p.nextAt += step;
+    if ((int32_t)(now - p.nextAt) > 200) p.nextAt = now + step;   // atrasou muito: não tenta "recuperar" quadros
+    needVid[i] = true;
+  }
+}
+// ===== VID_END =====
+
 // ---------------------------- Leitor do número de seguidores ----------------------------
 // ===== SCAN_BEGIN =====
 // Recebe a resposta aos pedaços e procura  "chave" : número   (o número pode vir entre aspas, como em
@@ -421,14 +523,27 @@ public:
   bool     found = false;
   uint32_t value = 0;
   uint32_t total = 0;
+  uint8_t  flags = 0;        // marcas vistas na página: 1 "captcha", 2 "__UNIVERSAL_DATA", 4 "FRONTITY_CONNECT", 8 "SIGI_STATE"
+  char     head[161];        // início da resposta (só para o log)
+  uint8_t  hl = 0;
   void begin(const char* key) {
     snprintf(pat_, sizeof pat_, "\"%s\"", key);
     plen_ = (uint8_t)strlen(pat_);
     st_ = 0; mi_ = 0; acc_ = 0; quoted_ = false; found = false; value = 0; total = 0;
+    flags = 0; hl = 0; head[0] = 0; memset(pm_, 0, sizeof pm_);
   }
   // Devolve false quando terminou (achou ou desistiu).
   bool feed(uint8_t c) {
     if (++total > MAX_PAGE_BYTES) return false;
+    if (hl < 160) { head[hl++] = (c >= 32 && c < 127) ? (char)c : '.'; head[hl] = 0; }
+    {                                          // procura marcas que ajudam a entender uma resposta sem o número
+      static const char* const P[4] = {"captcha", "__universal_data", "frontity_connect", "sigi_state"};
+      char lc = (c >= 'A' && c <= 'Z') ? (char)(c + 32) : (char)c;
+      for (int k = 0; k < 4; k++) {
+        if (lc == P[k][pm_[k]]) { if (!P[k][++pm_[k]]) { flags |= (uint8_t)(1 << k); pm_[k] = 0; } }
+        else pm_[k] = (lc == P[k][0]) ? 1 : 0;
+      }
+    }
     switch (st_) {
       case 0:                                   // procurando "chave"
         if (c == (uint8_t)pat_[mi_]) { if (++mi_ == plen_) { st_ = 1; mi_ = 0; } }
@@ -464,6 +579,7 @@ private:
   uint8_t  plen_ = 0, st_ = 0, mi_ = 0;
   uint64_t acc_ = 0;
   bool     quoted_ = false;
+  uint8_t  pm_[4];
 };
 // ===== SCAN_END =====
 
@@ -507,6 +623,7 @@ static volatile uint8_t  lastErr = 0;         // 0 nenhum, 1 sem Wi-Fi, 2 sem us
 static volatile int      lastHttp = 0;
 static volatile uint32_t fetchOk = 0, fetchFail = 0;
 static volatile bool     otaBusy = false;         // atualização de firmware em andamento
+static volatile bool     vidUp = false;           // envio de animação em andamento
 static volatile bool     fetchNow = true, wifiApply = true, scanReq = false;
 static volatile bool     statDirty = true;
 static volatile uint16_t scanHandle = 0;
@@ -528,29 +645,13 @@ static void wifiSave() {
   prefs.end();
 }
 
-// Faz uma busca. Devolve 0 se deu certo; senão, o código do erro (também guardado em lastErr).
-static int doFetch() {
-  char user[25], url[121], key[25];
-  uint8_t src;
-  xSemaphoreTake(cfgMux, portMAX_DELAY);
-  strcpy(user, cfg.user); strcpy(url, cfg.url); strcpy(key, cfg.key); src = cfg.src;
-  xSemaphoreGive(cfgMux);
+static volatile uint32_t lastBytes = 0;       // bytes lidos na última tentativa
+static volatile uint8_t  lastSrcIdx = 0;      // de onde veio o último número: 1 página do perfil, 2 página "embed", 3 URL personalizada
 
-  auto fail = [&](uint8_t e) { lastErr = e; fetchFail++; statDirty = true; return (int)e; };
-  if (WiFi.status() != WL_CONNECTED) return fail(1);
-  String full;
-  if (src == 0) {
-    if (!user[0]) return fail(2);
-    full = String("https://www.tiktok.com/@") + user;
-    strcpy(key, "followerCount");
-  } else {
-    full = url;
-    full.replace("{u}", user);
-    if (!(full.startsWith("https://") || full.startsWith("http://"))) return fail(2);
-    if (!key[0]) strcpy(key, "followerCount");
-  }
-  if (ESP.getFreeHeap() < 60000) return fail(6);
-
+// Uma tentativa em um endereço. Devolve 0 (achou), 3 rede/TLS, 4 erro HTTP, 5 a página veio sem o número,
+// 6 pouca memória, 7 parece uma página de bloqueio/verificação anti-robô.
+static int fetchOne(const String& full, const char* key, uint32_t& valueOut, int& httpOut, uint32_t& bytesOut) {
+  if (ESP.getFreeHeap() < 60000) return 6;
   WiFiClientSecure sec;
   WiFiClient plain;
   HTTPClient http;
@@ -562,28 +663,76 @@ static int doFetch() {
   http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
   http.setRedirectLimit(3);
   bool began = https ? http.begin(sec, full) : http.begin(plain, full);
-  if (!began) return fail(3);
-  http.addHeader("Accept", "text/html,application/json,*/*;q=0.8");
-  http.addHeader("Accept-Language", "en-US,en;q=0.9");
+  if (!began) return 3;
+  http.addHeader("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,application/json;q=0.8,*/*;q=0.7");
+  http.addHeader("Accept-Language", "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7");
   http.addHeader("Accept-Encoding", "identity");
+  http.addHeader("Upgrade-Insecure-Requests", "1");
+  http.addHeader("Sec-Fetch-Dest", "document");
+  http.addHeader("Sec-Fetch-Mode", "navigate");
+  http.addHeader("Sec-Fetch-Site", "none");
+  http.addHeader("Sec-Fetch-User", "?1");
   int code = http.GET();
-  lastHttp = code;
-  if (code <= 0) { http.end(); return fail(3); }
-  if (code != 200) { http.end(); return fail(4); }
+  httpOut = code;
+  if (code <= 0) { http.end(); return 3; }
+  if (code != 200) { http.end(); return 4; }
   static FollowScan scan;
   scan.begin(key);
   int r = http.writeToStream(&scan);
   http.end();
-  if (scan.found) {
-    follVal = scan.value;
-    follHave = true;
-    lastOkAt = millis();
-    lastErr = 0;
-    fetchOk++;
-    statDirty = true;
-    return 0;
+  bytesOut = scan.total;
+  if (scan.found) { valueOut = scan.value; return 0; }
+  DLOG("FETCH sem numero: %u bytes, marcas=0x%02x, inicio=\"%s\"\n", (unsigned)scan.total, scan.flags, scan.head);
+  if ((scan.flags & 1) && !(scan.flags & (2 | 4 | 8))) return 7;     // fala em "captcha" e não tem os dados da página
+  if (scan.total < 2000 && !(scan.flags & (2 | 4 | 8))) return 7;    // resposta minúscula e sem dados: quase sempre um bloqueio
+  if (r < 0 && scan.total == 0) return 3;
+  return 5;
+}
+
+// Faz a busca. Devolve 0 se deu certo; senão, o código do erro (também guardado em lastErr).
+// Na fonte "perfil do TikTok" tenta primeiro a página do perfil e, se ela vier sem o número, a página "embed".
+static int doFetch() {
+  char user[25], url[121], key[25];
+  uint8_t src;
+  xSemaphoreTake(cfgMux, portMAX_DELAY);
+  strcpy(user, cfg.user); strcpy(url, cfg.url); strcpy(key, cfg.key); src = cfg.src;
+  xSemaphoreGive(cfgMux);
+
+  auto fail = [&](uint8_t e) { lastErr = e; fetchFail++; statDirty = true; return (int)e; };
+  if (WiFi.status() != WL_CONNECTED) return fail(1);
+  String urls[2];
+  uint8_t idx[2];
+  int n = 0;
+  if (src == 0) {
+    if (!user[0]) return fail(2);
+    urls[0] = String("https://www.tiktok.com/@") + user;       idx[0] = 1;
+    urls[1] = String("https://www.tiktok.com/embed/@") + user; idx[1] = 2;
+    n = 2;
+    strcpy(key, "followerCount");
+  } else {
+    urls[0] = url;
+    urls[0].replace("{u}", user);
+    if (!(urls[0].startsWith("https://") || urls[0].startsWith("http://"))) return fail(2);
+    idx[0] = 3; n = 1;
+    if (!key[0]) strcpy(key, "followerCount");
   }
-  return fail(r < 0 ? 3 : 5);
+  int bestErr = 3, bestRank = -1;
+  for (int i = 0; i < n; i++) {
+    uint32_t v = 0, bytes = 0;
+    int hc = 0;
+    int r = fetchOne(urls[i], key, v, hc, bytes);
+    lastHttp = hc; lastBytes = bytes;
+    DLOG("FETCH %s -> codigo %d (http %d, %u bytes)\n", urls[i].c_str(), r, hc, (unsigned)bytes);
+    if (r == 0) {
+      follVal = v; follHave = true; lastOkAt = millis(); lastErr = 0; lastSrcIdx = idx[i];
+      fetchOk++; statDirty = true;
+      return 0;
+    }
+    int rank = (r == 7) ? 4 : (r == 5) ? 3 : (r == 4) ? 2 : (r == 3) ? 1 : 0;
+    if (rank > bestRank) { bestRank = rank; bestErr = r; }
+    if (i + 1 < n) vTaskDelay(pdMS_TO_TICKS(400));
+  }
+  return fail((uint8_t)bestErr);
 }
 
 static void netTask(void*) {
@@ -603,20 +752,22 @@ static void netTask(void*) {
       wifiSt = want ? 1 : 0;
       began = false;
     } else {
-      if (WiFi.getMode() != WIFI_STA) { WiFi.mode(WIFI_STA); WiFi.setAutoReconnect(true); WiFi.persistent(false); }
+      if (WiFi.getMode() != WIFI_STA) { WiFi.mode(WIFI_STA); WiFi.setAutoReconnect(true); WiFi.persistent(false);
+        WiFi.setSleep(WIFI_PS_MIN_MODEM);          // Wi-Fi e Bluetooth dividem o mesmo rádio: sem economia de energia o BLE passa fome
+        WiFi.setTxPower(WIFI_TX_POWER); }
       if (!began || (WiFi.status() != WL_CONNECTED && millis() - lastBegin > 30000UL)) {
         WiFi.begin(wifiSsid, wifiPass);
         began = true; lastBegin = millis();
       }
       wifiSt = (WiFi.status() == WL_CONNECTED) ? 3 : 2;
     }
-    if (wifiSt != prevSt) statDirty = true;
+    if (wifiSt != prevSt) { statDirty = true; DLOG("WiFi: estado %d -> %d (heap %u)\n", prevSt, (int)wifiSt, (unsigned)ESP.getFreeHeap()); }
 
     if (scanReq) {                                    // busca de redes pedida pela página
       scanReq = false;
       bool wasOff = WiFi.getMode() == WIFI_OFF;
       if (wasOff) WiFi.mode(WIFI_STA);
-      int n = WiFi.scanNetworks(false, false, false, 300);
+      int n = WiFi.scanNetworks(false, false, false, 110);
       int cnt = 0;
       for (int i = 0; i < n && cnt < 12; i++) {       // a lista já vem ordenada pelo sinal
         String s = WiFi.SSID(i);
@@ -640,7 +791,7 @@ static void netTask(void*) {
         fetchNow = false;
         int r = doFetch();
         uint32_t wait = iv * 1000UL;
-        if (r != 0 && wait > 45000UL) wait = 45000UL;  // falhou: tenta de novo mais cedo
+        if (r != 0 && wait > 120000UL) wait = 120000UL;  // falhou: tenta de novo mais cedo (sem exagero: o TikTok limita pedidos por hora)
         nextFetchAt = millis() + wait;
       }
     } else if (fetchNow && src == 2) {
@@ -812,10 +963,14 @@ static void drawText(const TxtCfg& t, const char* s, bool shadow, uint32_t shc) 
   canvas.setTextColor(C(t.c));
   canvas.drawString(s, px, py);
 }
-static void renderScene(const DispCfg& d, uint32_t value, bool have) {
+static void renderScene(const DispCfg& d, uint32_t value, bool have, const VidPlay* pl) {
   briUpdate();
-  drawBackground(d);
-  if (d.bgi) blitImage(d.bgi, (240 - imgs[d.bgi].w) / 2, (240 - imgs[d.bgi].h) / 2);
+  bool hasVid = pl && pl->slot && pl->len;
+  if (hasVid) canvas.drawJpg(pl->buf, pl->len, 0, 0);            // quadro da animação como fundo (o brilho não afeta)
+  else {
+    drawBackground(d);
+    if (d.bgi) blitImage(d.bgi, (240 - imgs[d.bgi].w) / 2, (240 - imgs[d.bgi].h) / 2);
+  }
   int edge = 120;
   if (d.rg)  { fillRing(edge - d.rgw, edge, d.rgc); edge -= d.rgw; }
   if (d.rg2) { edge -= 2; fillRing(edge - 2, edge, d.rg2c); edge -= 2; }
@@ -851,15 +1006,19 @@ static bool shownHave = false, animating = false;
 static float dispVal = 0, animFrom = 0;
 static uint32_t animStart = 0;
 
-static void renderAll(uint32_t value, bool have) {
+// a / b: redesenhar o display 1 / o display 2. No modo "iguais" o desenho do display 1 vai para os dois.
+static void renderAll(bool a, bool b, uint32_t value, bool have) {
   if (!canvasOk) return;
   bool same = (cfg.mode == 0);
-  renderScene(dcfg[0], value, have);
-  canvas.pushSprite(&lcdA, 0, 0);
-  if (lcdB) {
-    if (!same) renderScene(dcfg[1], value, have);
-    canvas.pushSprite(lcdB, 0, 0);
+  if (same) {
+    if (!(a || b)) return;
+    renderScene(dcfg[0], value, have, &vp[0]);
+    canvas.pushSprite(&lcdA, 0, 0);
+    if (lcdB) canvas.pushSprite(lcdB, 0, 0);
+    return;
   }
+  if (a) { renderScene(dcfg[0], value, have, &vp[0]); canvas.pushSprite(&lcdA, 0, 0); }
+  if (b && lcdB) { renderScene(dcfg[1], value, have, &vp[1]); canvas.pushSprite(lcdB, 0, 0); }
 }
 static void applyRotation() {
   lcdA.setRotation(dcfg[0].rot);
@@ -889,8 +1048,23 @@ static void displaysInit() {
 static void sha256(const uint8_t* d, size_t n, uint8_t out[32]) {
   mbedtls_md(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), d, n, out);
 }
+// HMAC-SHA256 escrito à mão sobre o SHA-256 (RFC 2104). As funções mbedtls_md_hmac_* não estão disponíveis em
+// todas as versões do pacote ESP32, e esta forma só depende de mbedtls_md(), que sempre existe.
 static void hmacSha256(const uint8_t* key, size_t kl, const uint8_t* msg, size_t ml, uint8_t out[32]) {
-  mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), key, kl, msg, ml, out);
+  uint8_t k[64];
+  memset(k, 0, sizeof k);
+  if (kl > 64) sha256(key, kl, k); else memcpy(k, key, kl);
+  uint8_t* buf = (uint8_t*)malloc(64 + (ml > 32 ? ml : 32));
+  if (!buf) { memset(out, 0, 32); return; }
+  uint8_t inner[32];
+  for (int i = 0; i < 64; i++) buf[i] = k[i] ^ 0x36;
+  memcpy(buf + 64, msg, ml);
+  sha256(buf, 64 + ml, inner);                      // H((K ^ ipad) || msg)
+  for (int i = 0; i < 64; i++) buf[i] = k[i] ^ 0x5c;
+  memcpy(buf + 64, inner, 32);
+  sha256(buf, 64 + 32, out);                        // H((K ^ opad) || inner)
+  memset(buf, 0, 64);
+  free(buf);
 }
 // Chave derivada: h = SHA256(salt ":" usuário ":" senha); depois (N-1) vezes h = SHA256(h || salt)
 // (o "salt" entra como o texto hexadecimal)
@@ -1081,6 +1255,7 @@ static const char* wifiSetFromCommand(BleClient& cl, const String& args, uint32_
 #define UUID_EVT     "7a3c0002-5e1d-4b8a-9c2f-6d4e8b1a30f5"
 #define UUID_IMG     "7a3c0003-5e1d-4b8a-9c2f-6d4e8b1a30f5"
 #define UUID_OTA     "7a3c0004-5e1d-4b8a-9c2f-6d4e8b1a30f5"
+#define UUID_VID     "7a3c0005-5e1d-4b8a-9c2f-6d4e8b1a30f5"
 #define CMD_MAX_LEN  512
 
 static NimBLEServer*         bleServer = nullptr;
@@ -1198,7 +1373,7 @@ static String cfgJson() {
   j += "\"num\":" + String(cfg.num) + ",\"cmp\":" + String(cfg.cmp) + ",\"anim\":" + String(cfg.anim) + ",\"wen\":" + String(cfg.wen) + ",";
   j += "\"ws\":\"" + textToHex(wifiSsid) + "\",\"wp\":" + String(wifiPass[0] ? 1 : 0) + ",\"csopt\":[";
   for (size_t i = 0; i < sizeof(CS2_OPTIONS); i++) { if (i) j += ","; j += String((int)CS2_OPTIONS[i]); }
-  j += "],\"h\":\"" + textToHex(bleName.c_str()) + "\",\"fs\":" + String(fsOk ? 1 : 0) + ",\"nslots\":" + String(NUM_SLOTS) + ",\"ota\":1,\"otamax\":" + String((unsigned long)ESP.getFreeSketchSpace()) + "}";
+  j += "],\"h\":\"" + textToHex(bleName.c_str()) + "\",\"fs\":" + String(fsOk ? 1 : 0) + ",\"nslots\":" + String(NUM_SLOTS) + ",\"vid\":1,\"nvids\":" + String(NUM_VIDS) + ",\"ota\":1,\"otamax\":" + String((unsigned long)ESP.getFreeSketchSpace()) + "}";
   return j;
 }
 static String statJson() {
@@ -1207,12 +1382,14 @@ static String statJson() {
   j += (wifiSt == 3) ? WiFi.localIP().toString() : String("");
   j += "\",\"rssi\":" + String(wifiSt == 3 ? WiFi.RSSI() : 0);
   j += ",\"val\":" + String((unsigned long)follVal) + ",\"have\":" + String(follHave ? 1 : 0) + ",\"ago\":" + String((unsigned long)ago);
-  j += ",\"err\":" + String((int)lastErr) + ",\"http\":" + String((int)lastHttp);
+  j += ",\"err\":" + String((int)lastErr) + ",\"http\":" + String((int)lastHttp) + ",\"lb\":" + String((unsigned long)lastBytes) + ",\"ls\":" + String((int)lastSrcIdx);
   j += ",\"ok\":" + String((unsigned long)fetchOk) + ",\"fail\":" + String((unsigned long)fetchFail);
   j += ",\"heap\":" + String((unsigned long)ESP.getFreeHeap()) + ",\"psram\":" + String((unsigned long)ESP.getFreePsram());
   j += ",\"up\":" + String((unsigned long)(millis() / 1000UL)) + ",\"im\":[";
   for (int s = 1; s <= NUM_SLOTS; s++) { if (s > 1) j += ","; j += "[" + String(imgs[s].w) + "," + String(imgs[s].h) + "]"; }
-  j += "]}";
+  j += "],\"vd\":[";
+  for (int s = 1; s <= NUM_VIDS; s++) { if (s > 1) j += ","; j += "[" + String(vidInfo[s].frames) + "," + String(vidInfo[s].fps) + "," + String((unsigned long)vidInfo[s].size) + "]"; }
+  j += "],\"fsf\":" + String(fsOk ? (unsigned long)(LittleFS.totalBytes() - LittleFS.usedBytes()) : 0UL) + "}";
   return j;
 }
 static void sendAll(BleClient& c) {
@@ -1243,7 +1420,7 @@ static void upEnd(const char* err) {
 }
 static void upBegin(BleClient& c, const String& args) {
   auto fail = [&](const char* e) { sendClient(c, String("{\"t\":\"img\",\"st\":\"err\",\"err\":\"") + e + "\"}"); };
-  if (upActive || otaBusy) { fail("busy"); return; }
+  if (upActive || otaBusy || vidUp) { fail("busy"); return; }
   if (!fsOk) { fail("fs"); return; }
   String s = argGet(args, "s"), w = argGet(args, "w"), h = argGet(args, "h");
   if (!intText(s) || !intText(w) || !intText(h)) { fail("params"); return; }
@@ -1334,7 +1511,7 @@ static void otaEnd(const char* err) {
 static void otaBegin(BleClient& c, const String& args) {
   auto fail = [&](const char* e) { sendClient(c, String("{\"t\":\"ota\",\"st\":\"err\",\"err\":\"") + e + "\"}"); };
   uint32_t wait = 0;
-  if (otaBusy || upActive) { fail("busy"); return; }
+  if (otaBusy || upActive || vidUp) { fail("busy"); return; }
   if (isLocked(wait)) { fail("locked"); return; }
   char n[33];
   if (!nonceTake(c, n)) { fail("nonce"); return; }
@@ -1404,6 +1581,115 @@ static void otaTick() {
   }
 }
 
+// ----- Envio de animações (arquivo gravado direto na flash, em fluxo) -----
+// Mesmo esquema do OTA: os bytes entram num buffer circular, o loop() grava no arquivo e a placa confirma a cada 16 KB.
+#define VID_RING      32768          // potência de 2
+#define VID_ACK_STEP  16384
+static uint8_t*  vidRing = nullptr;
+static File      vidFile;
+static uint8_t   vidUpSlot = 0, vidUpFps = 0;
+static uint16_t  vidUpFrames = 0, vidHandle = 0;
+static uint32_t  vidSize = 0, vidLastAck = 0, vidLastT = 0;
+static volatile uint32_t vidRecv = 0, vidWritten = 0;
+static volatile uint8_t  vidErr = 0;
+
+static void vidUpEnd(const char* err) {                       // falha ou cancelamento: apaga o arquivo incompleto
+  bool was = vidUp;
+  if (vidFile) vidFile.close();
+  vidUp = false;
+  if (vidRing) { free(vidRing); vidRing = nullptr; }
+  if (!was) return;
+  char p[20];
+  vidPath(vidUpSlot, p, sizeof p);
+  LittleFS.remove(p);
+  vidInfoLoad(vidUpSlot);
+  vidReset();
+  statDirty = true;
+  if (err) {
+    BleClient* c = clientByHandle(vidHandle);
+    if (c) sendClient(*c, String("{\"t\":\"vid\",\"st\":\"err\",\"err\":\"") + err + "\"}");
+  }
+}
+// vid s=<espaço>&n=<bytes do arquivo>&f=<quadros>&r=<fps>
+static void vidUpBegin(BleClient& c, const String& args) {
+  auto fail = [&](const char* e) { sendClient(c, String("{\"t\":\"vid\",\"st\":\"err\",\"err\":\"") + e + "\"}"); };
+  if (!fsOk) { fail("fs"); return; }
+  if (vidUp || otaBusy || upActive) { fail("busy"); return; }
+  String s = argGet(args, "s"), n = argGet(args, "n"), f = argGet(args, "f"), r = argGet(args, "r");
+  if (!intText(s) || !intText(n) || !intText(f) || !intText(r)) { fail("params"); return; }
+  long si = s.toInt(), fr = f.toInt(), fp = r.toInt();
+  long long sz = toLL(n);
+  if (si < 1 || si > NUM_VIDS || fr < 1 || fr > 65535 || fp < 1 || fp > VID_MAX_FPS || sz < 16 || sz > 0x7FFFFFFFLL) { fail("params"); return; }
+  uint32_t freeB = (uint32_t)(LittleFS.totalBytes() - LittleFS.usedBytes()) + vidInfo[si].size;
+  if ((uint64_t)sz + 65536ULL > freeB) { fail("space"); return; }
+  vidDropSlot((int)si);
+  char path[20];
+  vidPath((int)si, path, sizeof path);
+  LittleFS.remove(path);
+  vidInfo[si].frames = 0; vidInfo[si].fps = 0; vidInfo[si].size = 0;
+  vidFile = LittleFS.open(path, "w");
+  if (!vidFile) { fail("fs"); return; }
+  vidRing = (uint8_t*)malloc(VID_RING);
+  if (!vidRing) { vidFile.close(); LittleFS.remove(path); fail("mem"); return; }
+  vidUpSlot = (uint8_t)si; vidUpFrames = (uint16_t)fr; vidUpFps = (uint8_t)fp; vidSize = (uint32_t)sz;
+  vidRecv = 0; vidWritten = 0; vidLastAck = 0; vidErr = 0; vidLastT = millis(); vidHandle = c.handle; vidUp = true;
+  int mtu = bleServer->getPeerMTU(c.handle);
+  int chunk = (mtu > 23 ? mtu - 3 : 20) - 4;
+  if (chunk > 500) chunk = 500;
+  sendClient(c, "{\"t\":\"vid\",\"st\":\"ready\",\"chunk\":" + String(chunk) + ",\"win\":" + String(VID_ACK_STEP) + "}");
+}
+// Roda na tarefa do Bluetooth: só copia os bytes para o buffer circular
+static void vidPacket(uint16_t handle, const uint8_t* d, size_t len) {
+  if (!vidUp || handle != vidHandle || len < 5 || vidErr) return;
+  uint32_t off = (uint32_t)d[0] | ((uint32_t)d[1] << 8) | ((uint32_t)d[2] << 16) | ((uint32_t)d[3] << 24);
+  size_t n = len - 4;
+  if (off != vidRecv) { vidErr = 1; return; }
+  if (off + n > vidSize) { vidErr = 2; return; }
+  if ((vidRecv - vidWritten) + n > VID_RING) { vidErr = 3; return; }
+  for (size_t i = 0; i < n; i++) vidRing[(off + i) & (VID_RING - 1)] = d[4 + i];
+  vidRecv = off + (uint32_t)n;
+  vidLastT = millis();
+}
+static void vidUpTick() {
+  if (!vidUp) return;
+  if (vidErr) { vidUpEnd(vidErr == 1 ? "order" : (vidErr == 2 ? "size" : "overrun")); return; }
+  if (millis() - vidLastT > 20000UL) { vidUpEnd("timeout"); return; }
+  uint32_t budget = 8192;
+  while (vidWritten < vidRecv && budget) {
+    size_t pos = vidWritten & (VID_RING - 1);
+    size_t n = vidRecv - vidWritten;
+    if (n > budget) n = budget;
+    if (n > VID_RING - pos) n = VID_RING - pos;
+    if (vidFile.write(vidRing + pos, n) != n) { vidUpEnd("write"); return; }
+    vidWritten += (uint32_t)n; budget -= (uint32_t)n;
+  }
+  BleClient* c = clientByHandle(vidHandle);
+  if (vidWritten - vidLastAck >= VID_ACK_STEP || (vidWritten == vidSize && vidLastAck != vidWritten)) {
+    vidLastAck = vidWritten;
+    if (c) sendClient(*c, "{\"t\":\"vid\",\"st\":\"ack\",\"off\":" + String((unsigned long)vidWritten) + "}");
+  }
+  if (vidWritten == vidSize) {
+    vidFile.close();
+    char p[20];
+    vidPath(vidUpSlot, p, sizeof p);
+    File f = LittleFS.open(p, "r");
+    uint16_t fr = 0; uint8_t fp = 0;
+    bool ok = f && vidReadHeader(f, fr, fp) && fr == vidUpFrames && fp == vidUpFps && (uint32_t)f.size() == vidSize;
+    if (f) f.close();
+    if (!ok) { vidUpEnd("format"); return; }
+    uint8_t slot = vidUpSlot;
+    uint16_t h = vidHandle;
+    vidUp = false;
+    if (vidRing) { free(vidRing); vidRing = nullptr; }
+    vidInfoLoad(slot);
+    vidReset();
+    statDirty = true;
+    needRender = true;
+    BleClient* cc = clientByHandle(h);
+    if (cc) sendClient(*cc, "{\"t\":\"vid\",\"st\":\"done\",\"s\":" + String(slot) + "}");
+  }
+}
+
 // Aplica "chave=valor" da configuração geral. Devolve false se a chave ou o valor são inválidos.
 static bool cfgApply(const String& k, const String& v) {
   char tmp[130];
@@ -1463,7 +1749,7 @@ static bool cfgApply(const String& k, const String& v) {
   return ok;
 }
 // Percorre "k=v&k=v" e chama fn(chave, valor) para cada par
-template <typename F> static void forEachPair(const String& s, F fn) {
+static void forEachPair(const String& s, std::function<void(const String&, const String&)> fn) {
   int start = 0;
   while (start < (int)s.length()) {
     int amp = s.indexOf('&', start);
@@ -1510,7 +1796,7 @@ static void handleCommand(BleClient& c, const String& line) {
   if (!c.authed) { sendClient(c, "{\"t\":\"err\",\"err\":\"auth\"}"); return; }
 
   // ----- Depois do login -----
-  if (upActive && (verb == "img" || verb == "imgdel" || verb == "passwd" || verb == "wifi")) {
+  if ((upActive || vidUp || otaBusy) && (verb == "img" || verb == "imgdel" || verb == "passwd" || verb == "wifi" || verb == "viddel")) {
     sendClient(c, "{\"t\":\"" + verb + "\",\"ok\":0,\"err\":\"busy\"}");
     return;
   }
@@ -1578,6 +1864,22 @@ static void handleCommand(BleClient& c, const String& line) {
     bool ok = nameSet(argGet(args, "h"));
     sendClient(c, String("{\"t\":\"name\",\"ok\":") + (ok ? "1" : "0") + "}");
     if (ok) broadcast(cfgJson());
+  } else if (verb == "vid") {
+    vidUpBegin(c, args);
+  } else if (verb == "vid_abort") {
+    if (vidUp && c.handle == vidHandle) vidUpEnd(nullptr);
+  } else if (verb == "viddel") {
+    String sv = argGet(args, "s");
+    int si = intText(sv) ? (int)sv.toInt() : 0;
+    if (si >= 1 && si <= NUM_VIDS && fsOk) {
+      vidDropSlot(si);
+      char path[20];
+      vidPath(si, path, sizeof path);
+      LittleFS.remove(path);
+      vidInfoLoad(si);
+      statDirty = true;
+      markChange();
+    }
   } else if (verb == "ota") {
     otaBegin(c, args);
   } else if (verb == "ota_abort") {
@@ -1613,10 +1915,12 @@ static void queueEvent(uint8_t type, uint16_t handle, char* data) {
 }
 class ServerCb : public NimBLEServerCallbacks {
   void onConnect(NimBLEServer* s, NimBLEConnInfo& info) override {
-    s->updateConnParams(info.getConnHandle(), BLE_CONN_MIN_INTERVAL, BLE_CONN_MAX_INTERVAL, 0, 400);
+    s->updateConnParams(info.getConnHandle(), BLE_CONN_MIN_INTERVAL, BLE_CONN_MAX_INTERVAL, 0, BLE_SUP_TIMEOUT);
+    DLOG("BLE: conectou (handle %u)\n", info.getConnHandle());
     queueEvent(Q_CONNECT, info.getConnHandle(), nullptr);
   }
-  void onDisconnect(NimBLEServer*, NimBLEConnInfo& info, int) override {
+  void onDisconnect(NimBLEServer*, NimBLEConnInfo& info, int reason) override {
+    DLOG("BLE: desconectou (handle %u, motivo %d) wifi=%d heap=%u\n", info.getConnHandle(), reason, (int)wifiSt, (unsigned)ESP.getFreeHeap());
     queueEvent(Q_DISCONNECT, info.getConnHandle(), nullptr);
   }
 };
@@ -1649,8 +1953,17 @@ class OtaCb : public NimBLECharacteristicCallbacks {
     otaPacket(info.getConnHandle(), v.data(), v.length());
   }
 };
+class VidCb : public NimBLECharacteristicCallbacks {
+  void onWrite(NimBLECharacteristic* ch, NimBLEConnInfo& info) override {
+    BleClient* c = clientByHandle(info.getConnHandle());
+    if (!c || !c->authed) return;
+    NimBLEAttValue v = ch->getValue();
+    vidPacket(info.getConnHandle(), v.data(), v.length());
+  }
+};
 static ImgCb    imgCb;
 static OtaCb    otaCb;
+static VidCb    vidCb;
 
 static void bleSetup() {
   bleQueue = xQueueCreate(24, sizeof(BleEvent));
@@ -1664,12 +1977,14 @@ static void bleSetup() {
   chEvt = svc->createCharacteristic(UUID_EVT, NIMBLE_PROPERTY::NOTIFY);
   svc->createCharacteristic(UUID_IMG, NIMBLE_PROPERTY::WRITE, 512)->setCallbacks(&imgCb);
   svc->createCharacteristic(UUID_OTA, NIMBLE_PROPERTY::WRITE, 512)->setCallbacks(&otaCb);
+  svc->createCharacteristic(UUID_VID, NIMBLE_PROPERTY::WRITE, 512)->setCallbacks(&vidCb);
   bleServer->start();
   advSetup();
 }
 static void dropClient(BleClient& c) {
   if (upActive && c.handle == upHandle) upEnd(nullptr);     // caiu no meio do envio: descarta
   if (otaBusy && c.handle == otaHandle) otaEnd(nullptr);    // idem para a atualização do firmware (o firmware atual fica intacto)
+  if (vidUp && c.handle == vidHandle) vidUpEnd(nullptr);
   c.used = false;
   c.authed = false;
 }
@@ -1724,7 +2039,13 @@ static void bleTick() {
     if (!c.authed && now - c.since > BLE_AUTH_TIMEOUT_MS) bleServer->disconnect(c.handle);
     used++;
   }
-  if (used < BLE_MAX_CLIENTS && !advActive()) advStart();   // o anúncio para quando alguém conecta: volta enquanto houver vaga
+  static uint8_t advMiss = 0;
+  if (used < BLE_MAX_CLIENTS) {                              // o anúncio para quando alguém conecta: volta enquanto houver vaga
+    if (!advActive()) {
+      advStart();
+      if (++advMiss >= 5) { advMiss = 0; advSetup(); DLOG("BLE: anuncio parado por 5 s, refeito\n"); }
+    } else advMiss = 0;
+  }
 }
 
 // ---------------------------- Setup / Loop ----------------------------
@@ -1733,18 +2054,34 @@ static void currentTarget(uint32_t& v, bool& have) {
   else { v = follVal; have = follHave; }
 }
 
+static const char* resetReasonText() {
+  switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: return "ligou a energia";
+    case ESP_RST_SW: return "reinicio por software";
+    case ESP_RST_PANIC: return "ERRO DE PROGRAMA (panic)";
+    case ESP_RST_INT_WDT: case ESP_RST_TASK_WDT: case ESP_RST_WDT: return "WATCHDOG (programa travou)";
+    case ESP_RST_BROWNOUT: return "QUEDA DE TENSAO (brownout)";
+    case ESP_RST_DEEPSLEEP: return "deep sleep";
+    default: return "outro";
+  }
+}
 void setup() {
+#if DEBUG_SERIAL
+  Serial.begin(115200);
+  delay(50);
+  DLOG("\n=== TikTok Followers Display %s ===\nUltimo reinicio: %s\n", FW_VERSION, resetReasonText());
+#endif
   cfgMux = xSemaphoreCreateMutex();
   cfgLoad();
   dispLoad(0);
   dispLoad(1);
   wifiLoad();
   fsOk = LittleFS.begin(true);           // true: formata na 1ª vez. Falha se a partição de arquivos não existir
-  if (fsOk) for (int s = 1; s <= NUM_SLOTS; s++) imgLoad(s);
+  if (fsOk) { for (int s = 1; s <= NUM_SLOTS; s++) imgLoad(s); for (int s = 1; s <= NUM_VIDS; s++) vidInfoLoad(s); }
   displaysInit();
   currentTarget(shownTarget, shownHave);
   dispVal = (float)shownTarget;
-  renderAll(shownTarget, shownHave);
+  renderAll(true, true, shownTarget, shownHave);
   authLoad();
   nameLoad();
   bleSetup();
@@ -1755,6 +2092,7 @@ void loop() {
   bleTick();
   upTick();
   otaTick();
+  vidUpTick();
   if (restartReq && (int32_t)(millis() - restartAt) >= 0) {
     restartReq = false;
     if (dirtyCfg) cfgSave();
@@ -1780,10 +2118,13 @@ void loop() {
     dispVal = animFrom + ((float)shownTarget - animFrom) * e;
     needRender = true;
   }
-  if (needRender && now - lastFrame >= (animating ? 40UL : 80UL)) {
-    needRender = false;
-    lastFrame = now;
-    renderAll((uint32_t)(dispVal + 0.5f), shownHave);
+  vidTick(now);
+  bool full = needRender && now - lastFrame >= (animating ? 40UL : 80UL);
+  bool va = needVid[0], vb = needVid[1];
+  if (full || va || vb) {
+    if (full) { needRender = false; lastFrame = now; }
+    needVid[0] = needVid[1] = false;
+    renderAll(full || va, full || vb, (uint32_t)(dispVal + 0.5f), shownHave);
   }
 
   // salva na memória flash 0,8 s depois da última alteração (sem desgastar: só grava quando você solta o controle)

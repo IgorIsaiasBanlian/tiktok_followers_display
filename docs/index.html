@@ -48,8 +48,12 @@ header.top small{display:block;color:var(--mut);font-weight:400;font-size:.78rem
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:18px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:var(--shadow)}
 .card+.card{margin-top:14px}
 .card h2{font-size:1.02rem;margin-bottom:4px} .card>p.sub{margin:0 0 14px;color:var(--mut);font-size:.86rem}
-.grid{display:grid;grid-template-columns:1fr;gap:16px}
-@media(min-width:900px){.grid{grid-template-columns:340px 1fr;align-items:start}.side{position:sticky;top:14px}}
+.grid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+main,aside,.card,.fld,.line,.row>*,.ctl>*{min-width:0}
+input,select,textarea{min-width:0;max-width:100%}
+.hint,.note,.kv span,.toast,.sub{overflow-wrap:anywhere}
+body{overflow-x:hidden}
+@media(min-width:900px){.grid{grid-template-columns:340px minmax(0,1fr);align-items:start}.side{position:sticky;top:14px}}
 .row{display:flex;gap:12px;flex-wrap:wrap}.row>*{flex:1 1 150px}
 label.f{display:block;font-size:.8rem;color:var(--mut);margin:12px 0 5px}
 label.f:first-child{margin-top:0}
@@ -58,7 +62,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--acc);box-shadow:0 0 0
 select option{background:#171a2a}
 input[type=range]{width:100%;accent-color:var(--acc);height:26px}
 input[type=color]{width:46px;height:38px;padding:2px;border-radius:10px;background:rgba(0,0,0,.32);border:1px solid var(--line);cursor:pointer}
-.ctl{display:flex;align-items:center;gap:10px}.ctl .v{min-width:44px;text-align:right;font-variant-numeric:tabular-nums;color:var(--mut);font-size:.82rem}
+.ctl{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap}.ctl input[type=range]{flex:1 1 140px;min-width:0}.ctl input[type=text]{flex:1 1 120px}.ctl .v{min-width:44px;text-align:right;font-variant-numeric:tabular-nums;color:var(--mut);font-size:.82rem}
 .sw{position:relative;width:46px;height:26px;flex:none}.sw input{opacity:0;position:absolute;inset:0;margin:0;cursor:pointer;z-index:2}
 .sw i{position:absolute;inset:0;border-radius:99px;background:rgba(255,255,255,.14);border:1px solid var(--line);transition:.2s}
 .sw i:after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:.2s}
@@ -69,7 +73,7 @@ input[type=color]{width:46px;height:38px;padding:2px;border-radius:10px;backgrou
 .note.warn{border-color:rgba(251,191,36,.4);background:rgba(251,191,36,.08)} .note.err{border-color:rgba(251,113,133,.4);background:rgba(251,113,133,.08)} .note.ok{border-color:rgba(74,222,128,.35);background:rgba(74,222,128,.07)}
 .prev{display:flex;gap:10px;flex-wrap:nowrap;justify-content:center;flex-wrap:wrap;margin-bottom:6px}
 .scr{text-align:center;font-size:.76rem;color:var(--mut)}
-.scr canvas{display:block;width:136px;height:136px;border-radius:50%;background:#000;box-shadow:0 0 0 6px #1b1d2b,0 0 0 7px rgba(255,255,255,.12),0 14px 30px rgba(0,0,0,.6);margin:8px auto 10px}
+.scr canvas{display:block;width:min(136px,36vw);height:min(136px,36vw);border-radius:50%;background:#000;box-shadow:0 0 0 6px #1b1d2b,0 0 0 7px rgba(255,255,255,.12),0 14px 30px rgba(0,0,0,.6);margin:8px auto 10px}
 .scr.big canvas{width:200px;height:200px}
 .scr.sel canvas{box-shadow:0 0 0 6px #1b1d2b,0 0 0 8px var(--acc),0 14px 30px rgba(0,0,0,.6)}
 .big-num{font-size:2.3rem;font-weight:800;letter-spacing:-.02em;background:linear-gradient(135deg,var(--acc),#fff 55%,var(--acc2));-webkit-background-clip:text;background-clip:text;color:transparent;font-variant-numeric:tabular-nums}
@@ -225,6 +229,7 @@ a{color:var(--acc)}
           <div class="card">
             <h2>Situação</h2>
             <div class="kv" id="statKv"></div>
+            <div class="note warn hide" id="statNote" style="margin-top:12px"></div>
           </div>
         </div>
 
@@ -259,6 +264,14 @@ a{color:var(--acc)}
             <div id="fsWarn" class="note err hide">A memória de arquivos da placa não iniciou. Confira o esquema de partição na Arduino IDE (veja o README).</div>
             <div class="slots" id="slots"></div>
             <div class="hint">As imagens são enviadas já convertidas e ocupam no máximo 240×240 pixels. Magenta puro (#FF00FF) vira transparente.</div>
+          </div>
+          <div class="card">
+            <h2>Animações (GIF e vídeo)</h2>
+            <p class="sub">A página converte o arquivo em quadros JPEG 240×240 e envia para a placa, que o repete em loop como <b>fundo</b> (escolha em Aparência → Fundo). O número e os textos aparecem por cima. Sem som.</p>
+            <div id="vNo" class="note warn hide">Este firmware não tem animações: atualize o firmware.</div>
+            <div class="slots" id="vslots"></div>
+            <div class="hint" id="vidFree"></div>
+            <div class="hint">Velocidade real: de 12 a 20 quadros por segundo; com telas diferentes, cada uma mostra menos. O brilho do aparelho não afeta a animação.</div>
           </div>
         </div>
 
@@ -329,6 +342,21 @@ a{color:var(--acc)}
   <div class="bar hide" id="imgBar"><i></i></div>
   <div class="row" style="margin-top:14px"><button class="btn" id="imgCancel">Cancelar</button><button class="btn pri" id="imgSend" disabled>Enviar</button></div>
 </div></div>
+<div class="modal" id="mdVid"><div class="card box">
+  <h2>Enviar animação</h2><p class="sub" id="mdVidSub"></p>
+  <input type="file" id="vidFile" accept="image/gif,image/webp,image/apng,image/png,video/*">
+  <div class="row" style="margin-top:12px">
+    <div><label class="f" for="vidFps">Quadros por segundo</label><select id="vidFps"><option>8</option><option>10</option><option>12</option><option selected>15</option><option>20</option></select></div>
+    <div><label class="f" for="vidFit">Enquadramento</label><select id="vidFit"><option value="cover">Preencher (corta as bordas)</option><option value="contain">Mostrar inteiro (barras pretas)</option></select></div>
+  </div>
+  <div class="row">
+    <div><label class="f" for="vidQ">Qualidade do JPEG <span id="vidQV">70</span></label><input type="range" id="vidQ" min="40" max="95" step="5" value="70"></div>
+    <div><label class="f" for="vidMax">Duração máxima (s)</label><input type="number" id="vidMax" min="1" max="120" value="8"></div>
+  </div>
+  <div style="text-align:center;margin:14px 0"><canvas id="vidPrev" width="240" height="240" style="width:200px;height:200px;border-radius:50%;background:#000"></canvas><div class="hint" id="vidInfo"></div></div>
+  <div class="bar hide" id="vidBar"><i></i></div><div class="hint" id="vidStep"></div>
+  <div class="row" style="margin-top:14px"><button class="btn" id="vidCancel">Cancelar</button><button class="btn" id="vidConv">Converter</button><button class="btn pri" id="vidSend" disabled>Enviar</button></div>
+</div></div>
 <div id="toasts"></div>
 
 <script>
@@ -336,7 +364,7 @@ a{color:var(--acc)}
 /* ===================== Constantes ===================== */
 const UUID = {
   svc: '7a3c0000-5e1d-4b8a-9c2f-6d4e8b1a30f5', cmd: '7a3c0001-5e1d-4b8a-9c2f-6d4e8b1a30f5',
-  evt: '7a3c0002-5e1d-4b8a-9c2f-6d4e8b1a30f5', img: '7a3c0003-5e1d-4b8a-9c2f-6d4e8b1a30f5', ota: '7a3c0004-5e1d-4b8a-9c2f-6d4e8b1a30f5'
+  evt: '7a3c0002-5e1d-4b8a-9c2f-6d4e8b1a30f5', img: '7a3c0003-5e1d-4b8a-9c2f-6d4e8b1a30f5', ota: '7a3c0004-5e1d-4b8a-9c2f-6d4e8b1a30f5', vid: '7a3c0005-5e1d-4b8a-9c2f-6d4e8b1a30f5'
 };
 const PROTOCOL = 1;
 const DEMO = /[?&]demo\b/.test(location.search);
@@ -399,7 +427,7 @@ const txtGroup = (p, title, extra, open) => SEC(title, [
   S_(p + 'f', 'Fonte', 'font'), S_(p + 's', 'Tamanho', 'range', { min: 3, max: 60, step: 1, fmt: v => '×' + (v / 10).toFixed(1) }),
   S_(p + 'c', 'Cor', 'color'), S_(p + 'x', 'Posição horizontal', 'range', { min: -120, max: 120, step: 1 }), S_(p + 'y', 'Posição vertical', 'range', { min: -120, max: 120, step: 1 })], open);
 const SCHEMA = [
-  SEC('Fundo', [S_('bgm', 'Estilo', 'select', { opts: BGMODES }), S_('c1', 'Cor 1', 'color'), S_('c2', 'Cor 2', 'color', { showIf: d => d.bgm > 0 }), S_('bgi', 'Imagem de fundo', 'slot0')], true),
+  SEC('Fundo', [S_('bgm', 'Estilo', 'select', { opts: BGMODES }), S_('c1', 'Cor 1', 'color'), S_('c2', 'Cor 2', 'color', { showIf: d => d.bgm > 0 }), S_('bgi', 'Imagem de fundo', 'slot0'), S_('vid', 'Animação de fundo (GIF/vídeo)', 'vslot')], true),
   txtGroup('n', 'Número de seguidores', null, true),
   txtGroup('l', 'Rótulo', [S_('lt', 'Texto', 'text', { max: 24 })]),
   txtGroup('u', 'Nome de usuário', [S_('um', 'Formato', 'select', { opts: ['@usuario', 'usuario'] })]),
@@ -414,7 +442,7 @@ const SCHEMA = [
   SEC('Extras', [S_('sh', 'Sombra nos textos', 'bool'), S_('shc', 'Cor da sombra', 'color'), S_('rot', 'Rotação da tela', 'select', { opts: ['0°', '90°', '180°', '270°'] })]),
 ];
 const ALLKEYS = []; SCHEMA.forEach(s => s.items.forEach(i => ALLKEYS.push(i)));
-const DEF_DISP = { bgm: 4, c1: '20203a', c2: '050508', bgi: 0, rot: 0, sh: 1, shc: '000000', rg: 1, rgw: 4, rgc: '25f4ee', rg2: 1, rg2c: 'fe2c55', ar: 0, arw: 8, arg: 1000, arc: '25f4ee', art: '22222e',
+const DEF_DISP = { bgm: 4, c1: '20203a', c2: '050508', bgi: 0, vid: 0, rot: 0, sh: 1, shc: '000000', rg: 1, rgw: 4, rgc: '25f4ee', rg2: 1, rg2c: 'fe2c55', ar: 0, arw: 8, arg: 1000, arc: '25f4ee', art: '22222e',
   ic: 2, ics: 1, icz: 56, icc: 'ffffff', icx: 0, icy: -62,
   ne: 1, nf: 2, ns: 14, nc: 'ffffff', nx: 0, ny: 8, le: 1, lf: 3, ls: 6, lc: 'b8b8c8', lx: 0, ly: 46, lt: strHex('seguidores'),
   ue: 1, uf: 2, us: 6, uc: '25f4ee', ux: 0, uy: 76, um: 0, te: 0, tf: 3, ts: 7, tc: 'ffffff', tx: 0, ty: -92, tt: '' };
@@ -465,11 +493,12 @@ function handleEvent(ev) {
     case 'err': if (ev.err === 'auth' && S.authed) { S.authed = false; if (S.K) autoRelogin(); } break;
     case 'img': onImgEvent(ev); break;
     case 'ota': onOtaEvent(ev); break;
+    case 'vid': onVidEvent(ev); break;
   }
 }
 
 /* ===================== Bluetooth LE ===================== */
-let chCmd, chImg, chEvt, chOta, reconnecting = false;
+let chCmd, chImg, chEvt, chOta, chVid, reconnecting = false;
 async function btConnect() {
   if (DEMO) return startDemo();
   if (!navigator.bluetooth) { $('noBle').textContent = 'Este navegador não tem Web Bluetooth. Use o Chrome ou o Edge, em endereço HTTPS.'; $('noBle').classList.remove('hide'); return; }
@@ -490,6 +519,7 @@ async function gattOpen() {
   const svc = await srv.getPrimaryService(UUID.svc);
   chCmd = await svc.getCharacteristic(UUID.cmd); chImg = await svc.getCharacteristic(UUID.img); chEvt = await svc.getCharacteristic(UUID.evt);
   chOta = null; try { chOta = await svc.getCharacteristic(UUID.ota); } catch (e) { }   // firmware antigo não tem
+  chVid = null; try { chVid = await svc.getCharacteristic(UUID.vid); } catch (e) { }
   const dec = new TextDecoder();
   chEvt.addEventListener('characteristicvaluechanged', e => onRx(dec.decode(e.target.value)));
   await chEvt.startNotifications();
@@ -498,6 +528,7 @@ async function gattOpen() {
     write: v => chCmd.writeValueWithResponse(te.encode(v)),
     writeImg: b => chImg.writeValueWithResponse(b),
     writeOta: b => chOta.writeValueWithResponse(b),
+    writeVid: b => chVid.writeValueWithResponse(b),
     close: () => { try { device.gatt.disconnect(); } catch (e) { } }
   };
 }
@@ -602,6 +633,7 @@ function fmtNum(v, num, cmp) {
   return o;
 }
 const slotImg = {};   // cache de miniaturas {slot: {w,h,canvas}}
+const vidThumb = {};  // primeiro quadro de cada animação (Image)
 function drawScene(cv, d) {
   const c = cv.getContext('2d'); c.clearRect(0, 0, 240, 240);
   c.save(); c.beginPath(); c.arc(120, 120, 120, 0, 7); c.clip();
@@ -621,6 +653,11 @@ function drawScene(cv, d) {
     if (i) c.drawImage(i.canvas, Math.round(cx - w / 2), Math.round(cy - h / 2));
     else { c.strokeStyle = 'rgba(255,255,255,.5)'; c.setLineDash([4, 4]); c.strokeRect(cx - w / 2, cy - h / 2, w, h); c.setLineDash([]); c.fillStyle = 'rgba(255,255,255,.6)'; c.font = '14px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('img ' + s, cx, cy); }
   };
+  if (d.vid && S.stat && S.stat.vd && S.stat.vd[d.vid - 1] && S.stat.vd[d.vid - 1][0]) {
+    const th = vidThumb[d.vid];
+    if (th && th.complete && th.naturalWidth) c.drawImage(th, 0, 0, 240, 240);
+    else { c.fillStyle = 'rgba(255,255,255,.12)'; c.fillRect(0, 0, 240, 240); c.fillStyle = 'rgba(255,255,255,.6)'; c.font = '14px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('animação ' + d.vid, 120, 200); }
+  }
   if (d.bgi) putImg(d.bgi, 120, 120);
   const ring = (r0, r1, col) => { c.beginPath(); c.arc(120, 120, (r0 + r1) / 2, 0, Math.PI * 2); c.lineWidth = r1 - r0; c.strokeStyle = rgb(col); c.stroke(); };
   let edge = 120;
@@ -722,12 +759,15 @@ function renderStat() {
   const s = S.stat, c = S.cfg; if (!s) return;
   const val = (c && c.src === 2) ? c.man : (s.have ? s.val : null);
   $('bigNum').textContent = val === null ? '---' : fmtNum(val, c ? c.num : 1, 0);
-  const errs = ['', 'sem Wi-Fi', 'configure o usuário/URL', 'falha de rede', 'erro HTTP ' + s.http, 'número não encontrado na resposta', 'pouca memória'];
+  const errs = ['', 'sem Wi-Fi', 'configure o usuário/URL', 'falha de rede', 'erro HTTP ' + s.http, 'o TikTok respondeu, mas sem o número de seguidores', 'pouca memória', 'o TikTok bloqueou ou pediu verificação anti-robô'];
   $('bigSub').textContent = s.have ? 'atualizado há ' + dur(s.ago) : (s.err ? errs[s.err] : 'aguardando dados');
   const wf = ['Desligado', 'Sem rede configurada', 'Conectando…', 'Conectado'];
-  const kv = [['Wi-Fi', wf[s.w] + (s.w === 3 ? ' · ' + s.ip + ' · ' + s.rssi + ' dBm' : '')], ['Último erro', s.err ? errs[s.err] : 'nenhum'],
+  const kv = [['Wi-Fi', wf[s.w] + (s.w === 3 ? ' · ' + s.ip + ' · ' + s.rssi + ' dBm' : '')], ['Último erro', s.err ? errs[s.err] : 'nenhum'], ['Origem do número', ['—', 'página do perfil', 'página “embed” do perfil', 'URL personalizada'][s.ls | 0] || '—'], ['Última resposta', s.lb ? Math.round(s.lb / 1024) + ' KB' : '—'],
     ['Buscas', s.ok + ' ok · ' + s.fail + ' falhas'], ['Memória livre', Math.round(s.heap / 1024) + ' KB · PSRAM ' + Math.round(s.psram / 1024) + ' KB'], ['Ligada há', dur(s.up)]];
   $('statKv').innerHTML = kv.map(r => '<b>' + r[0] + '</b><span>' + r[1] + '</span>').join('');
+  const nt = $('statNote'), bad = (s.err === 5 || s.err === 7) && c && c.src === 0;
+  nt.classList.toggle('hide', !bad);
+  if (bad) nt.textContent = (s.err === 7 ? 'O TikTok parece estar barrando a placa (verificação anti-robô). ' : 'O TikTok entregou uma página sem o número. ') + 'Esse tipo de leitura é frágil e pode depender do seu provedor de internet. Para um resultado estável, use a fonte “URL personalizada” com um serviço que devolva o número em JSON (veja o README). O monitor serial da placa mostra o início da resposta recebida.';
   renderSlots(true); drawPreviews();
 }
 function dur(s) { s = Math.round(s); if (s < 60) return s + ' s'; if (s < 3600) return Math.floor(s / 60) + ' min'; if (s < 86400) return Math.floor(s / 3600) + ' h ' + Math.floor(s % 3600 / 60) + ' min'; return Math.floor(s / 86400) + ' d'; }
@@ -767,7 +807,7 @@ function buildField(it, d) {
     ctl = document.createElement('input'); ctl.type = 'color'; ctl.oninput = () => setDisp(d, it.k, ctl.value.slice(1));
     const r = document.createElement('div'); r.className = 'ctl'; r.appendChild(ctl);
     const pal = ['ffffff', '25f4ee', 'fe2c55', 'fbbf24', '4ade80', 'a78bfa', '000000'];
-    pal.forEach(p => { const b = document.createElement('button'); b.className = 'btn sm'; b.style.cssText = 'width:26px;height:26px;padding:0;border-radius:50%;background:#' + p; b.title = '#' + p; b.onclick = () => { setDisp(d, it.k, p, true); ctl.value = '#' + p; }; r.appendChild(b); });
+    pal.forEach(p => { const b = document.createElement('button'); b.className = 'btn sm'; b.style.cssText = 'width:24px;height:24px;min-width:24px;padding:0;border-radius:50%;flex:0 0 24px;background:#' + p; b.title = '#' + p; b.onclick = () => { setDisp(d, it.k, p, true); ctl.value = '#' + p; }; r.appendChild(b); });
     w.appendChild(r); ctl.dataset.k = it.k; return w;
   }
   if (it.type === 'range') {
@@ -776,9 +816,9 @@ function buildField(it, d) {
     ctl.oninput = () => { v.textContent = it.fmt ? it.fmt(+ctl.value) : ctl.value; setDisp(d, it.k, +ctl.value); };
     const r = document.createElement('div'); r.className = 'ctl'; r.appendChild(ctl); r.appendChild(v); w.appendChild(r); ctl.dataset.k = it.k; ctl._v = v; return w;
   }
-  if (it.type === 'select' || it.type === 'font' || it.type === 'slot0' || it.type === 'slot1') {
+  if (it.type === 'select' || it.type === 'font' || it.type === 'slot0' || it.type === 'slot1' || it.type === 'vslot') {
     ctl = document.createElement('select');
-    const opts = it.type === 'font' ? FONTS : it.type === 'slot0' ? ['Nenhuma'].concat(slotNames()) : it.type === 'slot1' ? slotNames() : it.opts;
+    const opts = it.type === 'font' ? FONTS : it.type === 'slot0' ? ['Nenhuma'].concat(slotNames()) : it.type === 'vslot' ? ['Nenhuma'].concat(vidNames()) : it.type === 'slot1' ? slotNames() : it.opts;
     const base = it.type === 'slot1' ? 1 : 0;
     opts.forEach((o, i) => ctl.add(new Option(o, i + base)));
     ctl.onchange = () => setDisp(d, it.k, +ctl.value, true); w.appendChild(ctl); ctl.dataset.k = it.k; return w;
@@ -793,6 +833,7 @@ function buildField(it, d) {
   }
   return w;
 }
+const vidNames = () => { const n = S.cfg ? (S.cfg.nvids || 4) : 4, o = []; for (let i = 1; i <= n; i++) { const v = S.stat && S.stat.vd && S.stat.vd[i - 1]; o.push('Animação ' + i + (v && v[0] ? ' (' + v[0] + ' quadros, ' + (v[0] / v[1]).toFixed(1) + ' s)' : ' (vazia)')); } return o; };
 const slotNames = () => { const n = S.cfg ? S.cfg.nslots : 4, o = []; for (let i = 1; i <= n; i++) { const im = S.stat && S.stat.im && S.stat.im[i - 1]; o.push('Imagem ' + i + (im && im[0] ? ' (' + im[0] + '×' + im[1] + ')' : ' (vazia)')); } return o; };
 function refreshEditorValues() {
   const d = S.sel, data = S.disp[d];
@@ -804,7 +845,7 @@ function refreshEditorValues() {
     else if (document.activeElement !== el) {
       if (it.type === 'color') el.value = '#' + (v || '000000');
       else if (it.type === 'text') el.value = hexStr(v);
-      else if (el.tagName === 'SELECT' && (it.type === 'slot0' || it.type === 'slot1')) { const nm = slotNames(), base = it.type === 'slot1' ? 1 : 0; const opts = it.type === 'slot0' ? ['Nenhuma'].concat(nm) : nm; Array.from(el.options).forEach((o, i) => { o.text = opts[i]; }); el.value = v; }
+      else if (el.tagName === 'SELECT' && (it.type === 'slot0' || it.type === 'slot1' || it.type === 'vslot')) { const opts = it.type === 'vslot' ? ['Nenhuma'].concat(vidNames()) : it.type === 'slot0' ? ['Nenhuma'].concat(slotNames()) : slotNames(); Array.from(el.options).forEach((o, i) => { o.text = opts[i]; }); el.value = v; }
       else el.value = v;
     }
     if (el._v) el._v.textContent = it.fmt ? it.fmt(+v) : v;
@@ -838,6 +879,7 @@ async function saveWifi() {
 
 /* ===================== Imagens ===================== */
 function renderSlots(light) {
+  renderVSlots();
   const n = S.cfg ? S.cfg.nslots : 4, box = $('slots'), im = (S.stat && S.stat.im) || [];
   const sig = JSON.stringify(im) + n + Object.keys(slotImg).map(k => k + slotImg[k].w).join();
   if (box.dataset.sig === sig) return; box.dataset.sig = sig; box.innerHTML = '';
@@ -952,6 +994,120 @@ function onOtaEvent(ev) {
   else if (ev.st === 'err') otaRun.err(new Error(otaErrText(ev.err)));
 }
 
+/* ===================== Animações (GIF / vídeo) ===================== */
+const VID_MAX_FRAME = 60000;
+function renderVSlots() {
+  const box = $('vslots'); if (!box) return;
+  const n = S.cfg ? (S.cfg.vid ? S.cfg.nvids : 0) : 0; $('vNo').classList.toggle('hide', !S.cfg || !!S.cfg.vid);
+  const vd = (S.stat && S.stat.vd) || [];
+  const sig = JSON.stringify(vd) + n + Object.keys(vidThumb).join();
+  if (box.dataset.sig === sig) return; box.dataset.sig = sig; box.innerHTML = '';
+  for (let i = 1; i <= n; i++) {
+    const v = vd[i - 1] || [0, 0, 0], w = document.createElement('div'); w.className = 'slot';
+    const th = document.createElement('div'); th.className = 'th';
+    if (v[0] && vidThumb[i] && vidThumb[i].src) { const im = new Image(); im.src = vidThumb[i].src; th.appendChild(im); } else th.innerHTML = '<span style="color:var(--mut);font-size:.8rem">' + (v[0] ? 'na placa' : 'vazia') + '</span>';
+    w.appendChild(th);
+    const sm = document.createElement('small'); sm.textContent = 'Animação ' + i + (v[0] ? ' · ' + (v[0] / v[1]).toFixed(1) + ' s · ' + v[1] + ' fps · ' + (v[2] / 1048576).toFixed(1) + ' MB' : ''); w.appendChild(sm);
+    const r = document.createElement('div'); r.className = 'row'; r.style.gap = '6px';
+    const up = document.createElement('button'); up.className = 'btn sm'; up.textContent = 'Enviar'; up.onclick = () => openVidModal(i);
+    const del = document.createElement('button'); del.className = 'btn sm dng'; del.textContent = 'Apagar'; del.disabled = !v[0];
+    del.onclick = () => { send('viddel s=' + i); try { localStorage.removeItem('tkvid' + i); } catch (e) { } delete vidThumb[i]; };
+    r.appendChild(up); r.appendChild(del); w.appendChild(r); box.appendChild(w);
+  }
+  $('vidFree').textContent = S.stat && S.stat.fsf != null ? 'Espaço livre na memória da placa: ' + (S.stat.fsf / 1048576).toFixed(1) + ' MB' : '';
+}
+let vidSlot = 0, vidBytes = null, vidMeta = null, vidRun = null, vidBusy = false;
+function openVidModal(slot) {
+  vidSlot = slot; vidBytes = null; vidMeta = null; $('mdVidSub').textContent = 'Será gravada no espaço ' + slot + '.'; $('vidFile').value = ''; $('vidSend').disabled = true; $('vidBar').classList.add('hide');
+  $('vidPrev').getContext('2d').clearRect(0, 0, 240, 240); $('vidInfo').textContent = ''; $('vidStep').textContent = ''; $('mdVid').classList.add('on');
+}
+// Converte GIF (ImageDecoder) ou vídeo (<video>) em quadros JPEG 240x240 baseline.
+async function mediaToFrames(file, opt, budget, onProg) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 240; const c = cv.getContext('2d');
+  const drawFit = (src, sw, sh) => { c.fillStyle = '#000'; c.fillRect(0, 0, 240, 240); const k = opt.fit === 'cover' ? Math.max(240 / sw, 240 / sh) : Math.min(240 / sw, 240 / sh); const dw = sw * k, dh = sh * k; c.drawImage(src, (240 - dw) / 2, (240 - dh) / 2, dw, dh); };
+  const toJpeg = async () => { let q = opt.q; for (; ;) { const b = await new Promise(r => cv.toBlob(r, 'image/jpeg', q)); if (!b) throw new Error('Falha ao codificar JPEG.'); if (b.size <= VID_MAX_FRAME || q <= 0.31) { if (b.size > VID_MAX_FRAME) throw new Error('Um quadro ficou grande demais mesmo na qualidade mínima.'); return new Uint8Array(await b.arrayBuffer()); } q -= 0.1; } };
+  const frames = []; let total = 8, cut = false; const step = 1 / opt.fps;
+  const push = async () => { const j = await toJpeg(); if (total + 4 + j.length > budget || frames.length >= 65535) { cut = true; return false; } frames.push(j); total += 4 + j.length; return true; };
+  if (file.type.startsWith('image/')) {
+    if (!('ImageDecoder' in window)) throw new Error('Este navegador não consegue ler GIF animado: use o Chrome ou o Edge.');
+    const dec = new ImageDecoder({ data: await file.arrayBuffer(), type: file.type || 'image/gif' });
+    await dec.tracks.ready; const n = dec.tracks.selectedTrack.frameCount; let t0 = 0, nextOut = 0;
+    for (let i = 0; i < n && nextOut < opt.maxSec && !cut; i++) {
+      const { image } = await dec.decode({ frameIndex: i });
+      const dur = Math.max((image.duration || 100000) / 1e6, 0.02), t1 = t0 + dur;
+      while (nextOut < t1 - 1e-9 && nextOut < opt.maxSec) { drawFit(image, image.displayWidth || image.codedWidth, image.displayHeight || image.codedHeight); if (!(await push())) break; nextOut += step; onProg(Math.min(1, nextOut / Math.min(opt.maxSec, 1e9))); }
+      image.close(); t0 = t1;
+    }
+    if (!frames.length) { drawFit(cv, 240, 240); await push(); }
+  } else {
+    const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; const url = URL.createObjectURL(file); v.src = url;
+    try {
+      await new Promise((res, rej) => { v.onloadedmetadata = res; v.onerror = () => rej(new Error('Não consegui abrir este vídeo.')); });
+      if (!isFinite(v.duration) || !v.videoWidth) throw new Error('Não consegui ler a duração/tamanho do vídeo.');
+      const dur = Math.min(v.duration, opt.maxSec);
+      for (let t = 0; t < dur - 1e-6 && !cut; t += step) {
+        v.currentTime = Math.max(t, 0.0001); await new Promise(r => { v.onseeked = r; });
+        drawFit(v, v.videoWidth, v.videoHeight); if (!(await push())) break; onProg(t / dur);
+      }
+    } finally { URL.revokeObjectURL(url); }
+  }
+  return { frames, cut, total };
+}
+function buildTkv(frames, fps) {
+  let total = 8; frames.forEach(f => total += 4 + f.length);
+  const out = new Uint8Array(total); out.set([0x54, 0x4B, 0x56, 0x31, frames.length & 255, frames.length >> 8, fps, 0]);
+  let o = 8; frames.forEach(f => { out[o] = f.length & 255; out[o + 1] = (f.length >> 8) & 255; out[o + 2] = (f.length >> 16) & 255; out[o + 3] = (f.length >>> 24) & 255; out.set(f, o + 4); o += 4 + f.length; });
+  return out;
+}
+async function convertVid() {
+  const f = $('vidFile').files[0]; if (!f) return toast('Escolha um arquivo primeiro.', 'err');
+  if (vidBusy) return; vidBusy = true; vidBytes = null; $('vidSend').disabled = true;
+  const opt = { fps: +$('vidFps').value, q: +$('vidQ').value / 100, fit: $('vidFit').value, maxSec: Math.max(1, Math.min(120, +$('vidMax').value || 8)) };
+  const old = (S.stat && S.stat.vd && S.stat.vd[vidSlot - 1]) ? S.stat.vd[vidSlot - 1][2] : 0;
+  const free = ((S.stat && S.stat.fsf) || 0) + old - 70000;
+  const bar = $('vidBar'), fill = bar.firstChild; bar.classList.remove('hide'); fill.style.width = '0'; $('vidStep').textContent = 'Convertendo…'; $('vidConv').disabled = true;
+  try {
+    const r = await mediaToFrames(f, opt, free > 0 ? free : 0, x => { fill.style.width = Math.round(x * 100) + '%'; });
+    if (!r.frames.length) throw new Error('Não coube nenhum quadro no espaço livre da placa.');
+    vidBytes = buildTkv(r.frames, opt.fps);
+    const bm = await createImageBitmap(new Blob([r.frames[0]], { type: 'image/jpeg' })); const pc = $('vidPrev').getContext('2d'); pc.clearRect(0, 0, 240, 240); pc.drawImage(bm, 0, 0);
+    vidMeta = { frames: r.frames.length, fps: opt.fps, thumb: $('vidPrev').toDataURL('image/jpeg', 0.6) };
+    $('vidInfo').textContent = r.frames.length + ' quadros · ' + (r.frames.length / opt.fps).toFixed(1) + ' s · ' + (vidBytes.length / 1048576).toFixed(2) + ' MB' + (r.cut ? ' (cortada para caber no espaço livre)' : '');
+    $('vidStep').textContent = 'Pronto para enviar.'; $('vidSend').disabled = false;
+  } catch (e) { $('vidStep').textContent = ''; toast(e.message || String(e), 'err'); }
+  finally { vidBusy = false; $('vidConv').disabled = false; bar.classList.add('hide'); }
+}
+const vidErrText = c => ({ fs: 'A memória de arquivos da placa não está disponível.', busy: 'A placa está ocupada.', params: 'Parâmetros inválidos.', space: 'Sem espaço na memória da placa.', mem: 'Pouca memória na placa.', order: 'Pacotes fora de ordem.', overrun: 'Estouro do buffer da placa.', timeout: 'Tempo esgotado.', write: 'Erro ao gravar na flash.', format: 'A placa recusou o arquivo (formato inválido).' }[c] || ('erro ' + c));
+async function sendVid() {
+  if (!vidBytes || vidRun) return;
+  if (!T || !T.writeVid) return toast('Este firmware não tem animações: atualize o firmware.', 'err');
+  const bar = $('vidBar'), fill = bar.firstChild; bar.classList.remove('hide'); fill.style.width = '0'; $('vidSend').disabled = true; $('vidConv').disabled = true; $('vidStep').textContent = 'Enviando…';
+  const run = vidRun = { acked: 0, wake: null, done: null, err: null };
+  const fin = new Promise((res, rej) => { run.done = res; run.err = rej; }); fin.catch(() => { });
+  try {
+    const rd = await request('vid s=' + vidSlot + '&n=' + vidBytes.length + '&f=' + vidMeta.frames + '&r=' + vidMeta.fps, e => e.t === 'vid' && (e.st === 'ready' || e.st === 'err'), 10000);
+    if (rd.st === 'err') throw new Error(vidErrText(rd.err));
+    const chunk = Math.max(16, rd.chunk | 0), win = rd.win || 16384; let off = 0;
+    while (off < vidBytes.length) {
+      while (off - run.acked > win) await new Promise((res, rej) => { run.wake = res; run.err = rej; setTimeout(() => rej(new Error('A placa parou de responder.')), 15000); });
+      const m = Math.min(chunk, vidBytes.length - off), pk = new Uint8Array(4 + m);
+      pk[0] = off & 255; pk[1] = (off >> 8) & 255; pk[2] = (off >> 16) & 255; pk[3] = (off >>> 24) & 255; pk.set(vidBytes.subarray(off, off + m), 4);
+      await T.writeVid(pk); off += m; fill.style.width = Math.round(off * 100 / vidBytes.length) + '%';
+    }
+    await Promise.race([fin, new Promise((_, rej) => setTimeout(() => rej(new Error('A placa não confirmou a gravação.')), 30000))]);
+    const im = new Image(); im.src = vidMeta.thumb; vidThumb[vidSlot] = im; try { localStorage.setItem('tkvid' + vidSlot, vidMeta.thumb); } catch (e) { }
+    toast('Animação enviada.', 'ok'); $('mdVid').classList.remove('on'); $('vslots').dataset.sig = ''; drawPreviews();
+  } catch (e) { toast(e.message || String(e), 'err'); send('vid_abort'); }
+  finally { vidRun = null; bar.classList.add('hide'); $('vidStep').textContent = ''; $('vidConv').disabled = false; $('vidSend').disabled = !vidBytes; }
+}
+function onVidEvent(ev) {
+  if (!vidRun) return;
+  if (ev.st === 'ack') { vidRun.acked = ev.off; if (vidRun.wake) { const w = vidRun.wake; vidRun.wake = null; w(); } }
+  else if (ev.st === 'done') vidRun.done();
+  else if (ev.st === 'err') vidRun.err(new Error(vidErrText(ev.err)));
+}
+function loadCachedVids() { for (let i = 1; i <= 8; i++) { try { const u = localStorage.getItem('tkvid' + i); if (u) { const im = new Image(); im.onload = () => { $('vslots').dataset.sig = ''; renderVSlots(); drawPreviews(); }; im.src = u; vidThumb[i] = im; } } catch (e) { } } }
+
 /* ===================== Ligações de eventos ===================== */
 function bind() {
   $('btnConnect').onclick = btConnect; $('btnDemo').onclick = () => { location.search = '?demo'; };
@@ -1009,6 +1165,7 @@ function bind() {
   $('imgCancel').onclick = () => { $('mdImg').classList.remove('on'); };
   $('imgFile').onchange = e => { const f = e.target.files[0]; if (!f) return; const im = new Image(); im.onload = () => { srcImg = im; convertImage(); }; im.onerror = () => toast('Não consegui abrir essa imagem.', 'err'); im.src = URL.createObjectURL(f); };
   $('otaFile').onchange = e => pickOta(e.target.files[0]); $('btnOta').onclick = sendOta;
+  $('vidCancel').onclick = () => { $('mdVid').classList.remove('on'); }; $('vidConv').onclick = convertVid; $('vidSend').onclick = sendVid; $('vidQ').oninput = e => { $('vidQV').textContent = e.target.value; };
   $('imgMode').onchange = convertImage; $('imgSz').oninput = convertImage; $('imgSend').onclick = sendImage;
 }
 
@@ -1016,10 +1173,11 @@ function bind() {
 function startDemo() {
   $('demoBar').classList.remove('hide');
   const dev = { salt: toHex(crypto.getRandomValues(new Uint8Array(16))), user: 'admin', K: null, nonce: '', fails: 0 };
-  const cfg = { t: 'cfg', v: 1, fw: 'demo', u: strHex('nome.do.perfil'), src: 0, url: strHex('https://exemplo.com/api/{u}'), key: strHex('followerCount'), iv: 300, miniv: 15, man: 12345, mode: 0, cs2: -1, bri: 100, num: 1, cmp: 0, anim: 1, wen: 1, ws: strHex('MinhaRede'), wp: 1, csopt: [4, 5, 13, 18, 21, 22, 23, 25, 33], h: strHex('TikTok-Display'), fs: 1, nslots: 4, ota: 1, otamax: 3014656 };
+  const cfg = { t: 'cfg', v: 1, fw: 'demo', u: strHex('nome.do.perfil'), src: 0, url: strHex('https://exemplo.com/api/{u}'), key: strHex('followerCount'), iv: 300, miniv: 15, man: 12345, mode: 0, cs2: -1, bri: 100, num: 1, cmp: 0, anim: 1, wen: 1, ws: strHex('MinhaRede'), wp: 1, csopt: [4, 5, 13, 18, 21, 22, 23, 25, 33], h: strHex('TikTok-Display'), fs: 1, nslots: 4, ota: 1, otamax: 3014656, vid: 1, nvids: 4 };
   const disp = [Object.assign({}, DEF_DISP), Object.assign({}, DEF_DISP)];
-  let otaM = null, val = 1284560, ims = [[0, 0], [0, 0], [0, 0], [0, 0]], up = null, wifi = null, authed = false;
-  const stat = () => ({ t: 'stat', w: 3, ip: '192.168.0.42', rssi: -58, val, have: 1, ago: 12, err: 0, http: 200, ok: 7, fail: 0, heap: 180000, psram: 7000000, up: 4000, im: ims });
+  let vidM = null, otaM = null, val = 1284560, ims = [[0, 0], [0, 0], [0, 0], [0, 0]], up = null, wifi = null, authed = false;
+  const vds = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  const stat = () => ({ vd: vds, fsf: 9000000, t: 'stat', w: 3, ip: '192.168.0.42', rssi: -58, val, have: 1, ago: 12, err: 0, http: 200, ok: 7, fail: 0, heap: 180000, psram: 7000000, up: 4000, im: ims });
   const em = o => setTimeout(() => onRx('\n' + JSON.stringify(o) + '\n'), 30);
   window.__demo = { dev, disp, cfg, get wifi() { return wifi; }, get ims() { return ims; } };
   let tick = setInterval(() => { if (authed) { val += Math.floor(Math.random() * 4); em(stat()); } }, 4000);
@@ -1054,6 +1212,9 @@ function startDemo() {
         if (!ok) em({ t: 'ota', st: 'err', err: 'creds' }); else { otaM = { size: +args.s, hash: args.h, got: 0, parts: [] }; em({ t: 'ota', st: 'ready', chunk: 500, win: 16384 }); }
       }
       else if (verb === 'ota_abort') { otaM = null; }
+      else if (verb === 'vid') { vidM = { slot: +args.s, size: +args.n, f: +args.f, fps: +args.r, got: 0, parts: [] }; em({ t: 'vid', st: 'ready', chunk: 500, win: 16384 }); }
+      else if (verb === 'vid_abort') { vidM = null; }
+      else if (verb === 'viddel') { vds[+args.s - 1] = [0, 0, 0]; em(stat()); }
       else if (verb === 'img') { up = { s: +args.s, w: +args.w, h: +args.h, got: 0 }; em({ t: 'img', st: 'ready', chunk: 240 }); }
       else if (verb === 'imgdel') { ims[+args.s - 1] = [0, 0]; em(stat()); }
       else if (verb === 'logout') { authed = false; }
@@ -1067,6 +1228,17 @@ function startDemo() {
         const hash = toHex(await sha256(all)); window.__demo.ota = { ok: hash === otaM.hash, size: otaM.size }; em(hash === otaM.hash ? { t: 'ota', st: 'done' } : { t: 'ota', st: 'err', err: 'hash' }); otaM = null;
       }
     },
+    writeVid: async b => {
+      if (!vidM) return; const off = b[0] | (b[1] << 8) | (b[2] << 16) | (b[3] << 24); if (off !== vidM.got) { em({ t: 'vid', st: 'err', err: 'order' }); vidM = null; return; }
+      vidM.parts.push(b.slice(4)); const prev = vidM.got; vidM.got += b.length - 4;
+      if (Math.floor(vidM.got / 16384) > Math.floor(prev / 16384) || vidM.got === vidM.size) em({ t: 'vid', st: 'ack', off: vidM.got });
+      if (vidM.got === vidM.size) {
+        const all = new Uint8Array(vidM.size); let o = 0; vidM.parts.forEach(x => { all.set(x, o); o += x.length; });
+        const ok = all[0] === 0x54 && all[1] === 0x4B && all[2] === 0x56 && all[3] === 0x31 && (all[4] | (all[5] << 8)) === vidM.f;
+        window.__demo.vid = { ok, size: vidM.size, frames: vidM.f, fps: vidM.fps, bytes: Array.from(all.slice(0, Math.min(all.length, 4e6))) };
+        if (ok) { vds[vidM.slot - 1] = [vidM.f, vidM.fps, vidM.size]; em({ t: 'vid', st: 'done', s: vidM.slot }); em(stat()); } else em({ t: 'vid', st: 'err', err: 'format' }); vidM = null;
+      }
+    },
     writeImg: async b => {
       if (!up) return; const off = b[0] | (b[1] << 8) | (b[2] << 16) | (b[3] << 24); if (off !== up.got) return; up.got += b.length - 4;
       if (up.got >= up.w * up.h * 2) { ims[up.s - 1] = [up.w, up.h]; em({ t: 'img', st: 'done', s: up.s }); em(stat()); up = null; }
@@ -1077,7 +1249,7 @@ function startDemo() {
 }
 
 /* ===================== Início ===================== */
-bind(); buildPreviews(); loadCachedImgs();
+bind(); buildPreviews(); loadCachedImgs(); loadCachedVids();
 if (!window.isSecureContext && !DEMO) { $('noBle').textContent = 'Abra esta página por HTTPS (por exemplo, no GitHub Pages): sem isso o navegador bloqueia o Bluetooth e a criptografia.'; $('noBle').classList.remove('hide'); }
 if (DEMO) { setPill('Demonstração', 'busy'); startDemo(); }
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
