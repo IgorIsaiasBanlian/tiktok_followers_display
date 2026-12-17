@@ -141,6 +141,7 @@ a{color:var(--acc)}
       <p>Ligue a placa, deixe o Bluetooth do aparelho ativado e toque no botão. A página conversa com o ESP32 só por Bluetooth LE; nada passa por servidores.</p>
       <button class="btn pri" id="btnConnect">Conectar por Bluetooth</button>
       <div class="hint" style="margin-top:14px">Funciona no Chrome/Edge (computador e Android). No iPhone use um navegador com suporte a Web Bluetooth (como o Bluefy).</div>
+      <div class="hint hide" id="remHint" style="margin-top:10px">Login salvo neste aparelho: depois de escolher a placa na lista, você entra sem digitar a senha. (Por segurança, o navegador exige esse toque para o Bluetooth; alguns Chrome recentes reconectam sozinhos.)</div>
       <div class="note err hide" id="noBle" style="text-align:left;margin-top:16px"></div>
       <div style="margin-top:14px"><button class="btn sm" id="btnDemo">Ver em modo demonstração</button></div>
     </div>
@@ -513,6 +514,26 @@ async function btConnect() {
     if (e && e.name === 'NotFoundError') setPill('Desconectado'); else { setPill('Falha ao conectar'); toast('Não conectou: ' + (e.message || e), 'err'); }
   }
 }
+// Ao atualizar a página o navegador esquece a conexão. Se ele permitir (Chrome recente), reabre sozinho o aparelho já autorizado,
+// sem abrir a lista de dispositivos; o login salvo por "Manter conectado" entra em seguida.
+async function autoReconnect() {
+  if (DEMO || !navigator.bluetooth || !navigator.bluetooth.getDevices) return false;
+  try {
+    const rem = JSON.parse(localStorage.getItem(LSK) || 'null');
+    if (!rem || !rem.k) return false;
+    const list = await navigator.bluetooth.getDevices();
+    if (!list.length) return false;
+    setPill('Reconectando…', 'busy');
+    for (const d of list) {
+      try {
+        device = d; d.removeEventListener('gattserverdisconnected', onGattLost); d.addEventListener('gattserverdisconnected', onGattLost);
+        await Promise.race([gattOpen(), new Promise((_, rj) => setTimeout(() => rj(new Error('tempo')), 8000))]);
+        manualClose = false; await beginSession(true); return true;
+      } catch (e) { try { d.gatt.disconnect(); } catch (x) { } }
+    }
+  } catch (e) { }
+  setPill('Desconectado'); return false;
+}
 async function gattOpen() {
   setPill('Conectando…', 'busy');
   const srv = await device.gatt.connect();
@@ -766,9 +787,9 @@ function renderStat() {
   const val = (c && c.src === 2) ? c.man : (s.have ? s.val : null);
   $('bigNum').textContent = val === null ? '---' : fmtNum(val, c ? c.num : 1, 0);
   const errs = ['', 'sem Wi-Fi', 'configure o usuário/URL', 'falha de rede', 'erro HTTP ' + s.http, 'o TikTok respondeu, mas sem o número de seguidores', 'pouca memória', 'o TikTok bloqueou ou pediu verificação anti-robô'];
-  $('bigSub').textContent = s.have ? 'atualizado há ' + dur(s.ago) : (s.err ? errs[s.err] : 'aguardando dados');
+  $('bigSub').textContent = s.have ? (s.ca ? 'último valor salvo; atualizando…' : 'atualizado há ' + dur(s.ago)) : (s.err ? errs[s.err] : 'aguardando dados');
   const wf = ['Desligado', 'Sem rede configurada', 'Conectando…', 'Conectado'];
-  const kv = [['Wi-Fi', wf[s.w] + (s.w === 3 ? ' · ' + s.ip + ' · ' + s.rssi + ' dBm' : '')], ['Último erro', s.err ? errs[s.err] : 'nenhum'], ['Origem do número', ['—', 'página do perfil', 'página “embed” do perfil', 'URL personalizada'][s.ls | 0] || '—'], ['Última resposta', s.lb ? Math.round(s.lb / 1024) + ' KB' : '—'],
+  const kv = [['Wi-Fi', wf[s.w] + (s.w === 3 ? ' · ' + s.ip + ' · ' + s.rssi + ' dBm' : '')], ['Último erro', s.err ? errs[s.err] : 'nenhum'], ['Origem do número', s.ca ? 'memória da placa (último valor)' : (['—', 'página do perfil', 'página “embed” do perfil', 'URL personalizada'][s.ls | 0] || '—')], ['Última resposta', s.lb ? Math.round(s.lb / 1024) + ' KB' : '—'],
     ['Buscas', s.ok + ' ok · ' + s.fail + ' falhas'], ['Memória livre', Math.round(s.heap / 1024) + ' KB · PSRAM ' + Math.round(s.psram / 1024) + ' KB'], ['Ligada há', dur(s.up)]];
   $('statKv').innerHTML = kv.map(r => '<b>' + r[0] + '</b><span>' + r[1] + '</span>').join('');
   const nt = $('statNote'), bad = (s.err === 5 || s.err === 7) && c && c.src === 0;
@@ -1178,7 +1199,9 @@ function bind() {
 /* ===================== Modo demonstração (placa simulada, com a mesma criptografia) ===================== */
 function startDemo() {
   $('demoBar').classList.remove('hide');
-  const dev = { salt: toHex(crypto.getRandomValues(new Uint8Array(16))), user: 'admin', K: null, nonce: '', fails: 0 };
+  let dsalt = null; try { dsalt = localStorage.getItem('tkdisp.demosalt'); } catch (e) { }
+  if (!dsalt) { dsalt = toHex(crypto.getRandomValues(new Uint8Array(16))); try { localStorage.setItem('tkdisp.demosalt', dsalt); } catch (e) { } }
+  const dev = { salt: dsalt, user: 'admin', K: null, nonce: '', fails: 0 };
   const cfg = { t: 'cfg', v: 1, fw: 'demo', u: strHex('nome.do.perfil'), src: 0, url: strHex('https://exemplo.com/api/{u}'), key: strHex('followerCount'), iv: 300, miniv: 15, man: 12345, mode: 0, cs2: -1, bri: 100, num: 1, cmp: 0, anim: 1, wen: 1, ws: strHex('MinhaRede'), wp: 1, csopt: [4, 5, 13, 18, 21, 22, 23, 25, 33], h: strHex('TikTok-Display'), fs: 1, nslots: 4, ota: 1, otamax: 3014656, vid: 1, nvids: 4 };
   const disp = [Object.assign({}, DEF_DISP), Object.assign({}, DEF_DISP)];
   let vidM = null, otaM = null, val = 1284560, ims = [[0, 0], [0, 0], [0, 0], [0, 0]], up = null, wifi = null, authed = false;
@@ -1256,8 +1279,9 @@ function startDemo() {
 
 /* ===================== Início ===================== */
 bind(); buildPreviews(); loadCachedImgs(); loadCachedVids();
+try { if (localStorage.getItem(LSK)) $('remHint').classList.remove('hide'); } catch (e) { }
 if (!window.isSecureContext && !DEMO) { $('noBle').textContent = 'Abra esta página por HTTPS (por exemplo, no GitHub Pages): sem isso o navegador bloqueia o Bluetooth e a criptografia.'; $('noBle').classList.remove('hide'); }
-if (DEMO) { setPill('Demonstração', 'busy'); startDemo(); }
+if (DEMO) { setPill('Demonstração', 'busy'); startDemo(); } else autoReconnect();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
 </script>
 </body>

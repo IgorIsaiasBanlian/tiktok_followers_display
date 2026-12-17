@@ -81,7 +81,7 @@ Pela página: tudo acima. No código (início do `.ino`): pinos, frequência SPI
 - *Cores trocadas/negativo:* ajuste `PANEL_RGB_ORDER` / `PANEL_INVERT`.
 - *Tela em branco ou lixo:* reduza `SPI_FREQ_HZ` para 20000000.
 - *Segundo display igual ao primeiro:* o CS ainda está em paralelo.
-- *"o TikTok respondeu, mas sem o número" / "bloqueou ou pediu verificação":* na fonte "perfil do TikTok" a placa tenta a página do perfil e, se ela falhar, a página "embed" (`/embed/@usuario`). Se as duas falharem, o TikTok está barrando a placa (comum: ele reconhece clientes que não são navegadores, ou limita o seu IP). O monitor serial (115200, fios DTR/RTS removidos) mostra, em cada tentativa, o código, os bytes lidos e o início da resposta (`FETCH ...`): cole-o num issue para investigar. Não ajuda diminuir o intervalo: o TikTok limita pedidos por hora. A saída estável é a **URL personalizada**: aponte para um serviço seu (ou de terceiros, respeitando os termos dele) que devolva JSON com o número, por exemplo `{"followerCount":12345}`; informe o nome do campo na página.
+- *"o TikTok respondeu, mas sem o número" / "bloqueou ou pediu verificação":* na fonte "perfil do TikTok" a placa lê a página "embed" do perfil (`/embed/@usuario`), que é leve e a que funciona na prática. Se ela falhar, o TikTok está barrando a placa (comum: ele reconhece clientes que não são navegadores, ou limita o seu IP). O monitor serial (115200, fios DTR/RTS removidos) mostra, em cada tentativa, o código, os bytes lidos e o início da resposta (`FETCH ...`): cole-o num issue para investigar. Não ajuda diminuir o intervalo: o TikTok limita pedidos por hora. A saída estável é a **URL personalizada**: aponte para um serviço seu (ou de terceiros, respeitando os termos dele) que devolva JSON com o número, por exemplo `{"followerCount":12345}`; informe o nome do campo na página.
 - *O Bluetooth cai ou some depois de ligar o Wi-Fi:* o firmware 1.1 reduz a potência do Wi-Fi, liga a economia de energia dele (Wi-Fi e Bluetooth dividem o rádio), aumenta o timeout da conexão BLE para 10 s, faz buscas de rede mais curtas e refaz o anúncio Bluetooth se ele parar. Se ainda acontecer, abra o monitor serial a 115200 (com os fios DTR/RTS **removidos**) e leia a linha "Ultimo reinicio" e as mensagens `BLE:`/`WiFi:`: *brownout* indica fonte fraca; *panic*, erro de programa (mande o texto). Defina `DEBUG_SERIAL 0` para silenciar.
 - *Esqueci a senha:* `RESET_AUTH_ON_BOOT 1`, grave, entre com o login de fábrica, troque, volte para 0.
 
@@ -129,3 +129,10 @@ Igor Isaias Banlian, com a ajuda do Claude Sonnet 5.5 (Anthropic). Copyright (C)
 ## Créditos
 
 [LovyanGFX](https://github.com/lovyan03/LovyanGFX), [NimBLE-Arduino](https://github.com/h2zero/NimBLE-Arduino), núcleo Arduino-ESP32 (Espressif).
+
+
+## Partida rápida
+
+- **Último número salvo:** a cada leitura bem-sucedida a placa guarda o número (por perfil; só grava quando ele muda, para poupar a flash). Ao ligar, o display já mostra esse valor, sem passar por "---", e a página indica "último valor salvo; atualizando…" até chegar o número novo.
+- **Wi-Fi mais rápido:** a placa lembra o roteador e o canal da última conexão e tenta direto neles (pulando a busca de redes). Se não funcionar em 8 s (trocou o roteador ou o canal), ela volta ao modo normal sozinha.
+- O Wi-Fi começa a conectar logo após desenhar o display, enquanto o Bluetooth ainda está subindo.

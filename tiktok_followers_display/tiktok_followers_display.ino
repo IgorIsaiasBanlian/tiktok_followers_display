@@ -631,9 +631,14 @@ struct ScanRes { char ssid[33]; int8_t rssi; uint8_t enc; };
 static ScanRes scanList[12];
 static volatile int scanCount = -1;           // -1 nada pronto
 
+static uint8_t fastB[6];                      // roteador e canal da última conexão: pulam a busca de redes e conectam mais rápido
+static int     fastCh = 0;
+
 static void wifiLoad() {
   prefs.begin("tkwifi", false);
   String s = prefs.getString("s", ""), p = prefs.getString("p", "");
+  String fs = prefs.getString("fs", "");
+  if (fs == s && s.length() && prefs.getBytesLength("fb") == 6) { prefs.getBytes("fb", fastB, 6); fastCh = prefs.getInt("fc", 0); }
   prefs.end();
   strncpy(wifiSsid, s.c_str(), sizeof(wifiSsid) - 1);
   strncpy(wifiPass, p.c_str(), sizeof(wifiPass) - 1);
@@ -642,7 +647,36 @@ static void wifiSave() {
   prefs.begin("tkwifi", false);
   prefs.putString("s", wifiSsid);
   prefs.putString("p", wifiPass);
+  prefs.remove("fs"); prefs.remove("fb"); prefs.remove("fc");   // rede nova: esquece o atalho
   prefs.end();
+  fastCh = 0;
+}
+static void wifiFastSave() {                   // chamada pela tarefa de rede quando conecta
+  Preferences pf;
+  pf.begin("tkwifi", false);
+  pf.putString("fs", wifiSsid);
+  pf.putBytes("fb", fastB, 6);
+  pf.putInt("fc", fastCh);
+  pf.end();
+}
+
+// Último número de seguidores conhecido (por perfil), para já aparecer no display ao ligar.
+static volatile bool follCached = false;       // o número mostrado veio da memória, ainda não da internet
+static void lastLoad(const char* user, uint8_t src) {
+  if (src == 2 || !user[0]) return;
+  Preferences pf;
+  pf.begin("tklast", false);
+  String u = pf.getString("u", "");
+  if (u == user && pf.getUChar("s", 255) == src && pf.isKey("v")) { follVal = pf.getUInt("v", 0); follHave = true; follCached = true; }
+  pf.end();
+}
+static void lastSave(const char* user, uint8_t src, uint32_t v) {
+  Preferences pf;
+  pf.begin("tklast", false);
+  if (pf.getString("u", "") != user || pf.getUChar("s", 255) != src || pf.getUInt("v", 0xFFFFFFFFu) != v) {   // só grava quando muda (poupa a flash)
+    pf.putString("u", user); pf.putUChar("s", src); pf.putUInt("v", v);
+  }
+  pf.end();
 }
 
 static volatile uint32_t lastBytes = 0;       // bytes lidos na última tentativa
@@ -690,7 +724,7 @@ static int fetchOne(const String& full, const char* key, uint32_t& valueOut, int
 }
 
 // Faz a busca. Devolve 0 se deu certo; senão, o código do erro (também guardado em lastErr).
-// Na fonte "perfil do TikTok" tenta primeiro a página do perfil e, se ela vier sem o número, a página "embed".
+// Na fonte "perfil do TikTok" lê a página "embed" do perfil (/embed/@usuario).
 static int doFetch() {
   char user[25], url[121], key[25];
   uint8_t src;
@@ -700,20 +734,18 @@ static int doFetch() {
 
   auto fail = [&](uint8_t e) { lastErr = e; fetchFail++; statDirty = true; return (int)e; };
   if (WiFi.status() != WL_CONNECTED) return fail(1);
-  String urls[2];
-  uint8_t idx[2];
-  int n = 0;
+  String urls[1];
+  uint8_t idx[1];
+  int n = 1;
   if (src == 0) {
     if (!user[0]) return fail(2);
-    urls[0] = String("https://www.tiktok.com/@") + user;       idx[0] = 1;
-    urls[1] = String("https://www.tiktok.com/embed/@") + user; idx[1] = 2;
-    n = 2;
+    urls[0] = String("https://www.tiktok.com/embed/@") + user; idx[0] = 2;   // a página "embed" é a que funciona e é mais leve que a do perfil
     strcpy(key, "followerCount");
   } else {
     urls[0] = url;
     urls[0].replace("{u}", user);
     if (!(urls[0].startsWith("https://") || urls[0].startsWith("http://"))) return fail(2);
-    idx[0] = 3; n = 1;
+    idx[0] = 3;
     if (!key[0]) strcpy(key, "followerCount");
   }
   int bestErr = 3, bestRank = -1;
@@ -724,7 +756,8 @@ static int doFetch() {
     lastHttp = hc; lastBytes = bytes;
     DLOG("FETCH %s -> codigo %d (http %d, %u bytes)\n", urls[i].c_str(), r, hc, (unsigned)bytes);
     if (r == 0) {
-      follVal = v; follHave = true; lastOkAt = millis(); lastErr = 0; lastSrcIdx = idx[i];
+      follVal = v; follHave = true; follCached = false; lastOkAt = millis(); lastErr = 0; lastSrcIdx = idx[i];
+      lastSave(user, src, v);
       fetchOk++; statDirty = true;
       return 0;
     }
@@ -736,7 +769,7 @@ static int doFetch() {
 }
 
 static void netTask(void*) {
-  bool began = false;
+  bool began = false, fastTry = false, wasConn = false;
   uint32_t lastBegin = 0, nextFetchAt = 0;
   for (;;) {
     bool want, haveSsid;
@@ -745,7 +778,7 @@ static void netTask(void*) {
     want = cfg.wen; haveSsid = wifiSsid[0] != 0; iv = cfg.iv; src = cfg.src;
     xSemaphoreGive(cfgMux);
 
-    if (wifiApply) { wifiApply = false; began = false; if (WiFi.getMode() != WIFI_OFF) WiFi.disconnect(false); }
+    if (wifiApply) { wifiApply = false; began = false; wasConn = false; fastTry = false; if (WiFi.getMode() != WIFI_OFF) WiFi.disconnect(false); }
     int prevSt = wifiSt;
     if (!want || !haveSsid) {
       if (WiFi.getMode() != WIFI_OFF) { WiFi.disconnect(true); WiFi.mode(WIFI_OFF); }
@@ -755,11 +788,21 @@ static void netTask(void*) {
       if (WiFi.getMode() != WIFI_STA) { WiFi.mode(WIFI_STA); WiFi.setAutoReconnect(true); WiFi.persistent(false);
         WiFi.setSleep(WIFI_PS_MIN_MODEM);          // Wi-Fi e Bluetooth dividem o mesmo rádio: sem economia de energia o BLE passa fome
         WiFi.setTxPower(WIFI_TX_POWER); }
-      if (!began || (WiFi.status() != WL_CONNECTED && millis() - lastBegin > 30000UL)) {
-        WiFi.begin(wifiSsid, wifiPass);
+      if (!began || (WiFi.status() != WL_CONNECTED && millis() - lastBegin > (fastTry ? 8000UL : 30000UL))) {
+        if (fastTry) fastCh = 0;                   // o atalho não funcionou (roteador/canal mudou): conecta do jeito normal
+        if (fastCh > 0) { WiFi.begin(wifiSsid, wifiPass, fastCh, fastB); fastTry = true; }
+        else { WiFi.begin(wifiSsid, wifiPass); fastTry = false; }
         began = true; lastBegin = millis();
       }
-      wifiSt = (WiFi.status() == WL_CONNECTED) ? 3 : 2;
+      bool conn = WiFi.status() == WL_CONNECTED;
+      if (conn && !wasConn) {                      // acabou de conectar: guarda roteador e canal para a próxima vez
+        uint8_t* b = WiFi.BSSID();
+        int ch = WiFi.channel();
+        if (b && ch > 0 && (ch != fastCh || memcmp(b, fastB, 6) != 0)) { memcpy(fastB, b, 6); fastCh = ch; wifiFastSave(); }
+        fastTry = false;
+      }
+      wasConn = conn;
+      wifiSt = conn ? 3 : 2;
     }
     if (wifiSt != prevSt) { statDirty = true; DLOG("WiFi: estado %d -> %d (heap %u)\n", prevSt, (int)wifiSt, (unsigned)ESP.getFreeHeap()); }
 
@@ -791,7 +834,7 @@ static void netTask(void*) {
         fetchNow = false;
         int r = doFetch();
         uint32_t wait = iv * 1000UL;
-        if (r != 0 && wait > 120000UL) wait = 120000UL;  // falhou: tenta de novo mais cedo (sem exagero: o TikTok limita pedidos por hora)
+        if (r != 0 && wait > 60000UL) wait = 60000UL;   // falhou: tenta de novo mais cedo (sem exagero: o TikTok limita pedidos por hora)
         nextFetchAt = millis() + wait;
       }
     } else if (fetchNow && src == 2) {
@@ -1382,7 +1425,7 @@ static String statJson() {
   j += (wifiSt == 3) ? WiFi.localIP().toString() : String("");
   j += "\",\"rssi\":" + String(wifiSt == 3 ? WiFi.RSSI() : 0);
   j += ",\"val\":" + String((unsigned long)follVal) + ",\"have\":" + String(follHave ? 1 : 0) + ",\"ago\":" + String((unsigned long)ago);
-  j += ",\"err\":" + String((int)lastErr) + ",\"http\":" + String((int)lastHttp) + ",\"lb\":" + String((unsigned long)lastBytes) + ",\"ls\":" + String((int)lastSrcIdx);
+  j += ",\"err\":" + String((int)lastErr) + ",\"http\":" + String((int)lastHttp) + ",\"lb\":" + String((unsigned long)lastBytes) + ",\"ls\":" + String((int)lastSrcIdx) + ",\"ca\":" + String(follCached ? 1 : 0);
   j += ",\"ok\":" + String((unsigned long)fetchOk) + ",\"fail\":" + String((unsigned long)fetchFail);
   j += ",\"heap\":" + String((unsigned long)ESP.getFreeHeap()) + ",\"psram\":" + String((unsigned long)ESP.getFreePsram());
   j += ",\"up\":" + String((unsigned long)(millis() / 1000UL)) + ",\"im\":[";
@@ -1701,7 +1744,7 @@ static bool cfgApply(const String& k, const String& v) {
       const char* p = tmp[0] == '@' ? tmp + 1 : tmp;
       bool good = strlen(p) <= 24;
       for (const char* q = p; *q && good; q++) good = isalnum((unsigned char)*q) || *q == '_' || *q == '.';
-      if (good) { strcpy(cfg.user, p); fetchNow = true; follHave = false; } else ok = false;
+      if (good) { strcpy(cfg.user, p); fetchNow = true; follHave = false; follCached = false; lastLoad(cfg.user, cfg.src); } else ok = false;
     } else ok = false;
   } else if (k == "src") {
     long x = intText(v) ? v.toInt() : -1;
@@ -2079,13 +2122,14 @@ void setup() {
   fsOk = LittleFS.begin(true);           // true: formata na 1ª vez. Falha se a partição de arquivos não existir
   if (fsOk) { for (int s = 1; s <= NUM_SLOTS; s++) imgLoad(s); for (int s = 1; s <= NUM_VIDS; s++) vidInfoLoad(s); }
   displaysInit();
+  lastLoad(cfg.user, cfg.src);             // mostra já o último número conhecido deste perfil
   currentTarget(shownTarget, shownHave);
   dispVal = (float)shownTarget;
   renderAll(true, true, shownTarget, shownHave);
+  xTaskCreatePinnedToCore(netTask, "net", 16384, nullptr, 1, nullptr, 0);   // o Wi-Fi começa a conectar já, enquanto o Bluetooth sobe
   authLoad();
   nameLoad();
   bleSetup();
-  xTaskCreatePinnedToCore(netTask, "net", 16384, nullptr, 1, nullptr, 0);
 }
 
 void loop() {
