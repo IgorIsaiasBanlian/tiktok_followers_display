@@ -4,7 +4,7 @@
   Bluetooth LE a partir de uma página Web (Web Bluetooth) hospedada, por exemplo, no GitHub Pages.
   O ESP32 usa o Wi-Fi só para buscar o número de seguidores; toda a configuração é feita por Bluetooth.
 
-  O que o programa faz (versão 1.3.0):
+  O que o programa faz (versão 1.3.1):
     - mostra seguidores (lidos do TikTok), Diamantes (digitados na página) ou os dois alternando, em cada display;
     - personalização completa de cada tela (fontes, cores, fundo, imagens, animações GIF/vídeo, ícones, anéis, meta);
     - fita de LEDs endereçável (WS2812B / NeoPixel) com efeitos e comemoração quando os números sobem;
@@ -117,7 +117,7 @@ struct LedFxParams;
 #else
 #define DLOG(...) ((void)0)
 #endif
-#define FW_VERSION        "1.3.0"
+#define FW_VERSION        "1.3.1"
 #define PROTOCOL_VERSION  1
 
 // ----- Pinos dos displays (placa LL-CARDIS-M V1.1) -----
@@ -1654,7 +1654,9 @@ static uint32_t ledCompose(const LedFxParams& p, int i, int n, uint32_t t, bool 
 // ===== LED_FX_END =====
 
 #define LED_MAX 200
-static const int8_t LED_PIN_OPTIONS[] = {4, 5, 13, 16, 17, 18, 19, 21, 22, 23, 25, 32, 33};
+// GPIO16 e GPIO17 NÃO entram: nesta placa são o CS e o clock da PSRAM externa. Usá-los como saída derruba a PSRAM e a placa
+// entra em reinício infinito. Também ficam de fora 0/1/3 (boot e serial), 2/14/15/26/27 (displays), 6-11 (flash) e 12 (tensão da flash).
+static const int8_t LED_PIN_OPTIONS[] = {4, 5, 13, 18, 19, 21, 22, 23, 25, 32, 33};
 struct LedCfg {
   uint8_t ver, en, fx, speed, rev, order, cel, pin, bri;
   uint16_t n;
@@ -1676,12 +1678,18 @@ static bool ledPinOk(int pin) {
   if (cfg.mode == 1 && cfg.cs2 == pin) return false;      // já é o CS do segundo display
   return true;
 }
+static uint8_t ledSafePin = 0;                 // diferente de 0: na partida a fita foi desligada por causa deste pino (a página avisa)
 static void ledLoad() {
   ledDefaults();
   Preferences pf;
   pf.begin("tkled", false);
   LedCfg tmp;
   if (pf.getBytesLength("c") == sizeof(LedCfg) && pf.getBytes("c", &tmp, sizeof tmp) == sizeof(LedCfg) && tmp.ver == LED_VER && tmp.n >= 1 && tmp.n <= LED_MAX) ledCfg = tmp;
+  // Proteção 1: pino que hoje não é permitido (por exemplo, gravado por uma versão anterior): volta ao padrão e desliga a fita.
+  if (!ledPinOk(ledCfg.pin)) { ledSafePin = ledCfg.pin ? ledCfg.pin : 255; ledCfg.pin = 4; ledCfg.en = 0; dirtyLed = true; }
+  // Proteção 2: a placa reiniciou nos primeiros segundos depois de começar a usar um pino novo (a tarefa dos LEDs deixa a marca "gp"
+  // e só a apaga depois de 10 s sem problema). Então a fita é desligada, para a placa poder subir e a página permitir corrigir.
+  if (pf.getUChar("gp", 0) == 1) { ledSafePin = ledCfg.pin; ledCfg.en = 0; dirtyLed = true; pf.putUChar("gp", 0); pf.putUChar("lg", 255); }
   pf.end();
 }
 static void ledSave() { Preferences pf; pf.begin("tkled", false); pf.putBytes("c", &ledCfg, sizeof(LedCfg)); pf.end(); }
@@ -1711,7 +1719,7 @@ static bool ledApply(const String& k, const String& v) {
 static String ledJson() {
   char c1[8], c2[8];
   snprintf(c1, sizeof c1, "%06x", (unsigned)ledCfg.c1); snprintf(c2, sizeof c2, "%06x", (unsigned)ledCfg.c2);
-  String j = "{\"t\":\"led\",\"en\":" + String(ledCfg.en) + ",\"n\":" + String(ledCfg.n) + ",\"max\":" + String(LED_MAX) + ",\"pin\":" + String(ledCfg.pin);
+  String j = "{\"t\":\"led\",\"en\":" + String(ledCfg.en) + ",\"n\":" + String(ledCfg.n) + ",\"max\":" + String(LED_MAX) + ",\"pin\":" + String(ledCfg.pin) + ",\"safe\":" + String(ledSafePin);
   j += ",\"ord\":" + String(ledCfg.order) + ",\"bri\":" + String(ledCfg.bri) + ",\"fx\":" + String(ledCfg.fx) + ",\"sp\":" + String(ledCfg.speed);
   j += ",\"rev\":" + String(ledCfg.rev) + ",\"cel\":" + String(ledCfg.cel) + ",\"c1\":\"" + c1 + "\",\"c2\":\"" + c2 + "\",\"gl\":" + String((unsigned long)ledCfg.goal);
   j += ",\"ms\":" + String((unsigned long)ledCfg.mstep) + ",\"pins\":[";
@@ -2410,6 +2418,14 @@ static void ledTask(void*) {
   rmt_data_t* buf = nullptr;
   uint16_t bufN = 0;
   int curPin = -1;
+  bool guardOn = false;                                  // um pino novo está "em prova" (marca "gp" gravada)
+  uint32_t guardAt = 0;
+  auto guardClear = [&](bool good) {                     // good = o pino aguentou 10 s: vira o último pino bom
+    Preferences g; g.begin("tkled", false);
+    g.putUChar("gp", 0);
+    if (good && curPin >= 0) g.putUChar("lg", (uint8_t)curPin);
+    g.end(); guardOn = false;
+  };
   bool haveLast = false;
   uint32_t lastVal = 0, celStart = 0, lastDia = 0;
   bool celOn = false, celStrong = false, haveDia = false;
@@ -2441,6 +2457,7 @@ static void ledTask(void*) {
     if (celOn && now - celStart >= ledCelDur(celStrong)) celOn = false;
 
     if (!lc.en) {
+      if (guardOn) guardClear(false);                    // desligada antes de provar o pino: não é pino bom nem ruim
       if (curPin >= 0) {                                 // desligou: apaga a fita e solta o pino
         if (buf) { for (int i = 0; i < bufN * 24; i++) { buf[i].level0 = 1; buf[i].duration0 = 4; buf[i].level1 = 0; buf[i].duration1 = 9; } rmtWrite(curPin, buf, bufN * 24, 100); }
         rmtDeinit(curPin); curPin = -1;
@@ -2452,9 +2469,16 @@ static void ledTask(void*) {
     if (curPin != lc.pin) {
       if (curPin >= 0) rmtDeinit(curPin);
       curPin = -1;
-      if (!rmtInit(lc.pin, RMT_TX_MODE, RMT_MEM_NUM_BLOCKS_4, 10 * 1000 * 1000)) { DLOG("LED: rmtInit falhou no pino %d\n", lc.pin); vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
+      if (guardOn) guardClear(false);
+      {                                                  // pino diferente do último que funcionou: deixa a marca ANTES de mexer nele
+        Preferences g; g.begin("tkled", false);
+        if (g.getUChar("lg", 255) != lc.pin) { g.putUChar("gp", 1); guardOn = true; guardAt = millis(); }
+        g.end();
+      }
+      if (!rmtInit(lc.pin, RMT_TX_MODE, RMT_MEM_NUM_BLOCKS_4, 10 * 1000 * 1000)) { DLOG("LED: rmtInit falhou no pino %d\n", lc.pin); if (guardOn) guardClear(false); vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
       curPin = lc.pin;
     }
+    if (guardOn && millis() - guardAt > 10000) guardClear(true);
     if (bufN != lc.n || !buf) {
       free(buf);
       buf = (rmt_data_t*)malloc(sizeof(rmt_data_t) * 24 * lc.n);
