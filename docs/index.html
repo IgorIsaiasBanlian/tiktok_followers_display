@@ -413,15 +413,14 @@ function earlyShow(t) { var e = document.getElementById('noBle'); if (e) { e.tex
 window.addEventListener('error', function (e) {
   window.pageError = e.message + (e.filename ? ' [' + String(e.filename).split('/').pop() + ':' + e.lineno + ':' + e.colno + ']' : '');
   if (window.console) console.log('Erro na página:', window.pageError);
-  if (!window.mainRan) earlyShow('Algo deu errado ao carregar a página (' + window.pageError + '). Feche o navegador, abra o link de novo e, se continuar, atualize a página.');
 });
 document.getElementById('btnConnect').addEventListener('click', function () {
   if (!window.mainRan) earlyShow('A página não terminou de carregar. Feche o navegador, abra o link de novo e, se continuar, atualize a página.');
 });
 </script>
-<script>
+<script type="text/plain" id="mainsrc">
 "use strict";
-window.mainRan = true;
+window.mainRan = true; { const nb = document.getElementById('noBle'); if (nb) nb.classList.add('hide'); }
 /* ===================== Constantes ===================== */
 const UUID = {
   svc: '7a3c0000-5e1d-4b8a-9c2f-6d4e8b1a30f5', cmd: '7a3c0001-5e1d-4b8a-9c2f-6d4e8b1a30f5',
@@ -1576,6 +1575,25 @@ try { if (localStorage.getItem(LSK)) $('remHint').classList.remove('hide'); } ca
 if (!window.isSecureContext && !DEMO) { $('noBle').textContent = 'Abra esta página por HTTPS (por exemplo, no GitHub Pages): sem isso o navegador bloqueia o Bluetooth e a criptografia.'; $('noBle').classList.remove('hide'); }
 if (DEMO) { setPill('Demonstração', 'busy'); startDemo(); } else autoReconnect();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
+</script>
+<script id="loader">
+// O programa da página fica num bloco de texto e é executado aqui, dentro de uma função: assim nenhum nome vira variável global
+// (alguns navegadores, como o Bluefy, injetam globais próprios) e qualquer erro, inclusive de sintaxe, aparece escrito na tela.
+(function () {
+  var src = document.getElementById('mainsrc').textContent;
+  try {
+    (new Function(src))();
+  } catch (e) {
+    var line = e && (e.line || e.lineNumber), col = e && (e.column || e.columnNumber), where = '';
+    if (line) {
+      var lines = src.split('\n'), txt = lines[line - 1] || lines[line - 3] || '';
+      where = ' [linha ' + line + (col ? ':' + col : '') + ': ' + txt.replace(/^\s+/, '').slice(0, 70) + ']';
+    }
+    window.pageError = (e && e.name ? e.name + ': ' : '') + (e && e.message ? e.message : String(e)) + where;
+    if (window.console) console.log('Erro ao iniciar a página:', window.pageError, e && e.stack);
+    earlyShow('Erro ao iniciar a página: ' + window.pageError + '. Toque em Conectar de novo depois de atualizar; se continuar, envie esta mensagem ao autor.');
+  }
+})();
 </script>
 </body>
 </html>
