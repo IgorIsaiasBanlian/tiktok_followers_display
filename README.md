@@ -28,10 +28,16 @@ O firmware é **um único arquivo `.ino`**; a página de controle é um único `
 - **Telas iguais ou diferentes**, com edição separada e cópia da tela 1 para a 2.
 - 14 fontes; tamanho, cor e posição do número, rótulo, usuário e texto livre.
 - Fundo sólido ou degradê (vertical, horizontal, diagonal, radial) e imagem de fundo.
-- Ícones vetoriais (nota, coração, estrela, pessoa) ou **a sua própria imagem**.
+- Ícones vetoriais (nota, coração, estrela, pessoa, diamante) ou **a sua própria imagem**.
 - Anéis de borda, arco de meta, sombra, rotação, brilho, separador de milhar, abreviação (12,3K / 12,3 mil) e animação de contagem.
 - Biblioteca de 4 imagens (convertidas para RGB565 no navegador; magenta = transparente).
 - **Animações (GIF e vídeo curto)** como fundo, em loop, com o número e os textos por cima: a página converte o arquivo em quadros JPEG 240×240 (até 4 animações, 12 a 20 quadros por segundo). Cada display pode ter a sua no modo "diferentes".
+
+**Diamantes (valor digitado)**
+- O TikTok **não publica** o total de Diamantes de um criador (só o próprio dono vê o saldo no app), então o número é **digitado na página** (aba *Diamantes*) e gravado na placa, com botões de soma rápida (+100, +500, +1.000, +10.000) e zerar.
+- **Cada tela escolhe o que mostra:** seguidores, Diamantes ou **os dois alternando** (de 2 a 60 s). No modo "iguais" vale para as duas; no modo "diferentes", uma tela pode mostrar seguidores e a outra, Diamantes.
+- Rótulo próprio ("diamantes"), ícone de **diamante** no lugar do ícone da tela, cor própria para o número, meta própria para o arco de progresso e animação de contagem quando o valor muda.
+- A fita de LEDs também **comemora** quando os Diamantes sobem (com marco configurável).
 
 **Fita de LEDs endereçável (opcional)**
 - Suporte a fita WS2812B/NeoPixel no pad **P24** (supostamente o GPIO4; o pino é configurável), com quantidade de LEDs (até 200), ordem das cores e brilho máximo ajustáveis pela página (aba *LEDs*).
@@ -141,6 +147,7 @@ Pela página: tudo o que está em [Funcionalidades](#funcionalidades). No códig
 
 ## Limitações
 
+- **Diamantes são manuais:** nenhuma fonte pública entrega o total de Diamantes de um criador. O valor mostrado é o que você digitar; a placa não o lê do TikTok.
 - **Fonte dos dados frágil:** o TikTok não tem API pública gratuita. A placa lê a página pública *embed* do perfil e procura `followerCount`. O TikTok pode bloquear, exigir verificação ou mudar a página, e isso pode ir contra os termos de uso dele. Alternativa estável: *URL personalizada* para um JSON próprio.
 - **Animações:** só JPEG *baseline* (a página já gera assim); sem som; o brilho não afeta o vídeo; a velocidade real depende do conteúdo (quadros grandes = menos quadros por segundo). Perde-se a transparência do GIF. A conversão usa `ImageDecoder` (GIF/WebP) e `<video>` (MP4/WebM): use Chrome ou Edge no computador.
 - O OTA não tem *rollback* automático, e não há assinatura do firmware: quem tem o login pode gravar qualquer programa.
@@ -181,7 +188,7 @@ Serviço `7a3c0000-5e1d-4b8a-9c2f-6d4e8b1a30f5`; características:
 | `…0005` | VID | idem, para animações |
 
 - **Login:** `nonce` → `{salt,nonce}`; `K = KDF(salt,user,pass)` (SHA-256 de `salt:user:pass` e 1999× `SHA256(h‖salt)`); `auth u=&r=HMAC(K,"auth|"+nonce)`.
-- **Comandos após o login:** `all`, `cfg`, `disp d=`, `resetd`, `wifi` (cifrado), `wifi_clear`, `scan`, `led`, `ledtest`, `fetch`, `passwd`, `name`, `img`, `img_abort`, `imgdel`, `ota`, `ota_abort`, `vid`, `vid_abort`, `viddel`, `reboot`, `logout`, `status`.
+- **Comandos após o login:** `all`, `cfg`, `disp d=`, `resetd`, `wifi` (cifrado), `wifi_clear`, `scan`, `led`, `dia`, `ledtest`, `fetch`, `passwd`, `name`, `img`, `img_abort`, `imgdel`, `ota`, `ota_abort`, `vid`, `vid_abort`, `viddel`, `reboot`, `logout`, `status`.
 - **OTA:** `nonce`, depois `ota s=<bytes>&h=<sha256>&r=HMAC(K,"ota|"+nonce+"|"+s+"|"+h)`; a placa responde `ready` (tamanho do pedaço, janela de 16 KB); a página envia pedaços na característica OTA e espera os `ack` a cada 16 KB; o fim é `done` ou `err`.
 - **Animações:** `vid s=<espaço>&n=<bytes>&f=<quadros>&r=<fps>` → `ready`; pedaços na característica VID com `ack` a cada 16 KB; fim `done` / `err`. Arquivo `.tkv`: `TKV1`, quadros (u16 LE), fps (u8), 0; depois, por quadro, tamanho (u32 LE) + JPEG baseline 240×240.
 - **Status (`stat`):** inclui o último erro (`err`: 1 sem Wi-Fi, 2 sem usuário/URL, 3 rede/TLS, 4 HTTP, 5 sem o número, 6 pouca memória, 7 bloqueio/verificação), o código HTTP, os bytes lidos (`lb`), a origem do número (`ls`) e se ele veio da memória (`ca`).
@@ -209,6 +216,9 @@ README.md, LICENSE
 | Animações: conversão de GIF e WebM no Chrome, envio em pedaços, arquivo `.tkv` lido pela lógica do player do firmware (compilada no PC): 15 fps, loop, quadros JPEG baseline | OK |
 | Efeitos da fita de LEDs: a mesma conta no firmware (C++, compilada no PC) e na página (JavaScript), comparadas em milhares de pixels | resultados idênticos |
 | Aba *LEDs* da página em modo demonstração (efeitos, ajustes, testes de comemoração) e em celular de 360 px | OK |
+| Aba *Diamantes* da página em modo demonstração (valor, somas rápidas, escolha por tela, alternância na prévia, rótulo, cor, meta, LED) e em celular de 360 px | OK |
+| Valor e ajustes de Diamantes: validação, JSON e limites do firmware (trecho compilado no PC) | OK |
+| Exibição de Diamantes, alternância e comemoração de LED **na placa real** | ainda não verificado |
 | Fita de LEDs **na placa real** (sinal RMT, pino P24, cores, comemoração) | ainda não verificado |
 | Caminho do Bluefy simulado no Chrome (sem `writeValueWithResponse` e sem `crypto.subtle`): lista de dispositivos, nova tentativa após falha, login e “Mostrar todos” | OK |
 | SHA-256/HMAC em JavaScript puro comparados com o OpenSSL (tamanhos de 0 a 100 000 bytes) | resultados idênticos |

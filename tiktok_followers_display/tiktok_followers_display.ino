@@ -109,7 +109,7 @@ struct LedFxParams;
 #else
 #define DLOG(...) ((void)0)
 #endif
-#define FW_VERSION        "1.2.0"
+#define FW_VERSION        "1.3.0"
 #define PROTOCOL_VERSION  1
 
 // ----- Pinos dos displays (placa LL-CARDIS-M V1.1) -----
@@ -325,7 +325,7 @@ static const Field FIELDS[] = {
   {"rg2", F_U8, OFF(rg2), 0, 1, 0},  {"rg2c", F_RGB, OFF(rg2c), 0, 0, 0},
   {"ar", F_U8, OFF(ar), 0, 1, 0},    {"arw", F_U8, OFF(arw), 2, 24, 0},  {"arg", F_U32, OFF(arg), 1, 2000000000, 0},
   {"arc", F_RGB, OFF(arc), 0, 0, 0}, {"art", F_RGB, OFF(art), 0, 0, 0},
-  {"ic", F_U8, OFF(ic), 0, 5, 0},    {"ics", F_U8, OFF(ics), 1, NUM_SLOTS, 0}, {"icz", F_U8, OFF(icz), 16, 140, 0},
+  {"ic", F_U8, OFF(ic), 0, 6, 0},    {"ics", F_U8, OFF(ics), 1, NUM_SLOTS, 0}, {"icz", F_U8, OFF(icz), 16, 140, 0},
   {"icc", F_RGB, OFF(icc), 0, 0, 0}, {"icx", F_I16, OFF(icx), -120, 120, 0}, {"icy", F_I16, OFF(icy), -120, 120, 0},
   TXT_FIELDS("n", n), TXT_FIELDS("l", l), TXT_FIELDS("u", u), TXT_FIELDS("t", t),
   {"um", F_U8, OFF(u.m), 0, 1, 0},
@@ -415,6 +415,75 @@ static String dispJson(int d) {
   }
   j += "}}";
   return j;
+}
+
+// ---------------------------- Diamantes (número digitado à mão na página) ----------------------------
+// O TikTok não mostra publicamente o total de Diamantes de um criador, então o valor é informado por quem
+// tem acesso ao app (a página só repassa o número). Cada display escolhe o que mostra: seguidores, Diamantes
+// ou os dois alternando. Tudo fica gravado na flash e sobrevive a reinícios.
+#define DIA_VER 1
+struct DiaCfg {
+  uint8_t  ver, s0, s1, alt, ic, uc, cel, pad;    // s0/s1: o que o display 1/2 mostra (0 seguidores, 1 Diamantes, 2 alterna)
+  uint32_t v, goal, col, ms;                      // valor, meta da barra, cor do número, passo do marco (LED)
+  char     lab[25];                               // rótulo mostrado no lugar de "seguidores"
+} dia;
+static volatile uint32_t diaNow = 0;              // cópia lida pela tarefa dos LEDs
+static bool dirtyDia = false;
+static void diaDefaults() {
+  memset(&dia, 0, sizeof dia);
+  dia.ver = DIA_VER; dia.s0 = 0; dia.s1 = 0; dia.alt = 6; dia.ic = 1; dia.uc = 0; dia.cel = 1;
+  dia.v = 0; dia.goal = 10000; dia.col = 0x5EE7FF; dia.ms = 1000;
+  strcpy(dia.lab, "diamantes");
+}
+static void diaLoad() {
+  diaDefaults();
+  Preferences pf;
+  pf.begin("tkdia", false);
+  DiaCfg t;
+  if (pf.getBytesLength("c") == sizeof(DiaCfg) && pf.getBytes("c", &t, sizeof t) == sizeof t && t.ver == DIA_VER) { dia = t; dia.lab[24] = 0; }
+  pf.end();
+  diaNow = dia.v;
+}
+static void diaSave() { Preferences pf; pf.begin("tkdia", false); pf.putBytes("c", &dia, sizeof(DiaCfg)); pf.end(); }
+static bool diaApply(const String& k, const String& v) {
+  auto small = [&](uint8_t& dst, long lo, long hi) { if (!intText(v)) return false; long long x = toLL(v); if (x < lo || x > hi) return false; dst = (uint8_t)x; return true; };
+  auto big = [&](uint32_t& dst, long long lo, long long hi) { if (!intText(v)) return false; long long x = toLL(v); if (x < lo || x > hi) return false; dst = (uint32_t)x; return true; };
+  if (k == "v")   { bool ok = big(dia.v, 0, 4000000000LL); if (ok) diaNow = dia.v; return ok; }
+  if (k == "s0")  return small(dia.s0, 0, 2);
+  if (k == "s1")  return small(dia.s1, 0, 2);
+  if (k == "alt") return small(dia.alt, 2, 60);
+  if (k == "ic")  return small(dia.ic, 0, 1);
+  if (k == "uc")  return small(dia.uc, 0, 1);
+  if (k == "cel") return small(dia.cel, 0, 1);
+  if (k == "gl")  return big(dia.goal, 1, 2000000000LL);
+  if (k == "ms")  return big(dia.ms, 0, 2000000000LL);
+  if (k == "col") {
+    if (v.length() != 6) return false;
+    uint32_t c = 0;
+    for (int j = 0; j < 6; j++) { int h = hexVal(v[j]); if (h < 0) return false; c = (c << 4) | (uint32_t)h; }
+    dia.col = c; return true;
+  }
+  if (k == "lb") {
+    char tmp[32];
+    if (v.length() == 0) { memset(dia.lab, 0, sizeof dia.lab); return true; }
+    if (!hexToText(v, tmp, sizeof dia.lab)) return false;
+    memset(dia.lab, 0, sizeof dia.lab); strcpy(dia.lab, tmp); return true;
+  }
+  return false;
+}
+static String diaJson() {
+  char col[8];
+  snprintf(col, sizeof col, "%06x", (unsigned)(dia.col & 0xFFFFFF));
+  String j = "{\"t\":\"dia\",\"v\":" + String((unsigned long)dia.v) + ",\"s0\":" + String(dia.s0) + ",\"s1\":" + String(dia.s1) + ",\"alt\":" + String(dia.alt);
+  j += ",\"ic\":" + String(dia.ic) + ",\"uc\":" + String(dia.uc) + ",\"cel\":" + String(dia.cel) + ",\"gl\":" + String((unsigned long)dia.goal);
+  j += ",\"ms\":" + String((unsigned long)dia.ms) + ",\"col\":\"" + col + "\",\"lb\":\"" + textToHex(dia.lab) + "\"}";
+  return j;
+}
+static bool altPhase = false;                     // quando o display alterna, diz qual dos dois está à vista
+static bool diaShow(int d) {
+  uint8_t s = d == 0 ? dia.s0 : dia.s1;
+  if (s == 2) return altPhase;
+  return s == 1;
 }
 
 // ---------------------------- Imagens (guardadas em arquivos na flash) ----------------------------
@@ -1007,6 +1076,20 @@ static void drawIconVector(int kind, int cx, int cy, int s, uint32_t col) {
       canvas.fillArc(cx, cy + s * 48 / 100, 0, s * 38 / 100, 180, 360, c);
       break;
     }
+    case 6: {   // diamante (gema lapidada)
+      int tw = s * 30 / 100, hw = s * 50 / 100, ty = cy - s * 28 / 100, gy = cy - s * 6 / 100, by = cy + s * 46 / 100;
+      canvas.fillTriangle(cx - tw, ty, cx + tw, ty, cx - hw, gy, c);                 // coroa (trapézio)
+      canvas.fillTriangle(cx + tw, ty, cx + hw, gy, cx - hw, gy, c);
+      canvas.fillTriangle(cx - hw, gy, cx + hw, gy, cx, by, c);                      // pavilhão
+      uint32_t dk = ((((col >> 16) & 0xFF) * 6 / 10) << 16) | ((((col >> 8) & 0xFF) * 6 / 10) << 8) | ((col & 0xFF) * 6 / 10);
+      auto d = C(dk);                                                                // facetas mais escuras
+      canvas.drawLine(cx - hw, gy, cx + hw, gy, d);
+      canvas.drawLine(cx - tw, ty, cx - tw / 2, gy, d);
+      canvas.drawLine(cx + tw, ty, cx + tw / 2, gy, d);
+      canvas.drawLine(cx - tw / 2, gy, cx, by, d);
+      canvas.drawLine(cx + tw / 2, gy, cx, by, d);
+      break;
+    }
   }
 }
 static void drawText(const TxtCfg& t, const char* s, bool shadow, uint32_t shc) {
@@ -1034,7 +1117,10 @@ static void drawText(const TxtCfg& t, const char* s, bool shadow, uint32_t shc) 
   canvas.drawString(s, px, py);
 }
 static uint32_t jpgUs = 0, jpgN = 0, jpgFail = 0;     // estatística da decodificação dos quadros (para o log)
-static void renderScene(const DispCfg& d, uint32_t value, bool have, const VidPlay* pl) {
+static bool dAnim = false;                            // a contagem de Diamantes está em andamento
+static float dVal = 0;                                // número de Diamantes mostrado (conta de um valor ao outro, como os seguidores)
+static void renderScene(const DispCfg& d, uint32_t value, bool have, const VidPlay* pl, bool showDia) {
+  if (showDia) { value = dAnim ? (uint32_t)(dVal + 0.5f) : dia.v; have = true; }   // parado, usa o valor exato (float erra acima de 16 milhões)
   briUpdate();
   bool hasVid = pl && pl->slot && pl->len;
   if (hasVid) {
@@ -1053,7 +1139,8 @@ static void renderScene(const DispCfg& d, uint32_t value, bool have, const VidPl
     int out = edge - 3, in = out - d.arw;
     if (in < 10) in = 10;
     fillRing(in, out, d.art);
-    double p = have ? (double)value / (double)(d.arg ? d.arg : 1) : 0.0;
+    uint32_t goal = showDia ? dia.goal : d.arg;
+    double p = have ? (double)value / (double)(goal ? goal : 1) : 0.0;
     if (p > 1.0) p = 1.0;
     float a1 = 270.0f + 360.0f * (float)p;
     if (p >= 0.999) fillRing(in, out, d.arc);
@@ -1063,15 +1150,20 @@ static void renderScene(const DispCfg& d, uint32_t value, bool have, const VidPl
     }
   }
   if (d.ic == 1) { if (d.ics >= 1 && d.ics <= NUM_SLOTS && imgs[d.ics].px) blitImage(d.ics, 120 + d.icx - imgs[d.ics].w / 2, 120 + d.icy - imgs[d.ics].h / 2); }
-  else if (d.ic >= 2) drawIconVector(d.ic, 120 + d.icx, 120 + d.icy, d.icz, d.icc);
+  else if (d.ic >= 2) {
+    if (showDia && dia.ic) drawIconVector(6, 120 + d.icx, 120 + d.icy, d.icz, dia.uc ? dia.col : d.icc);   // no modo Diamantes o ícone vira o diamante
+    else drawIconVector(d.ic, 120 + d.icx, 120 + d.icy, d.icz, d.icc);
+  }
 
   char num[24];
   if (have) fmtNumber(value, cfg.num, cfg.cmp, num, sizeof num); else strcpy(num, "---");
   char usr[32];
   snprintf(usr, sizeof usr, d.u.m == 0 ? "@%s" : "%s", cfg.user);
   if (!cfg.user[0]) usr[0] = 0;
-  drawText(d.n, num, d.sh, d.shc);
-  drawText(d.l, d.l.t, d.sh, d.shc);
+  TxtCfg nn = d.n;
+  if (showDia && dia.uc) nn.c = dia.col;
+  drawText(nn, num, d.sh, d.shc);
+  drawText(d.l, showDia ? dia.lab : d.l.t, d.sh, d.shc);
   drawText(d.u, usr, d.sh, d.shc);
   drawText(d.t, d.t.t, d.sh, d.shc);
 }
@@ -1087,13 +1179,13 @@ static void renderAll(bool a, bool b, uint32_t value, bool have) {
   bool same = (cfg.mode == 0);
   if (same) {
     if (!(a || b)) return;
-    renderScene(dcfg[0], value, have, &vp[0]);
+    renderScene(dcfg[0], value, have, &vp[0], diaShow(0));
     canvas.pushSprite(&lcdA, 0, 0);
     if (lcdB) canvas.pushSprite(lcdB, 0, 0);
     return;
   }
-  if (a) { renderScene(dcfg[0], value, have, &vp[0]); canvas.pushSprite(&lcdA, 0, 0); }
-  if (b && lcdB) { renderScene(dcfg[1], value, have, &vp[1]); canvas.pushSprite(lcdB, 0, 0); }
+  if (a) { renderScene(dcfg[0], value, have, &vp[0], diaShow(0)); canvas.pushSprite(&lcdA, 0, 0); }
+  if (b && lcdB) { renderScene(dcfg[1], value, have, &vp[1], diaShow(1)); canvas.pushSprite(lcdB, 0, 0); }
 }
 static void applyRotation() {
   lcdA.setRotation(dcfg[0].rot);
@@ -1625,6 +1717,7 @@ static void sendAll(BleClient& c) {
   sendClient(c, dispJson(0));
   sendClient(c, dispJson(1));
   sendClient(c, ledJson());
+  sendClient(c, diaJson());
   sendClient(c, statJson());
 }
 
@@ -2056,6 +2149,13 @@ static void handleCommand(BleClient& c, const String& line) {
     String j = ledJson();
     broadcast(j, &c);
     sendClient(c, j);
+  } else if (verb == "dia") {
+    bool changed = false;
+    forEachPair(args, [&](const String& k, const String& v) { if (diaApply(k, v)) changed = true; });
+    if (changed) { dirtyDia = true; markChange(); }
+    String j = diaJson();
+    broadcast(j, &c);
+    sendClient(c, j);
   } else if (verb == "ledtest") {
     ledTestReq = (argGet(args, "m") == "1") ? 2 : 1;
     sendClient(c, "{\"t\":\"ledtest\",\"ok\":1}");
@@ -2303,8 +2403,8 @@ static void ledTask(void*) {
   uint16_t bufN = 0;
   int curPin = -1;
   bool haveLast = false;
-  uint32_t lastVal = 0, celStart = 0;
-  bool celOn = false, celStrong = false;
+  uint32_t lastVal = 0, celStart = 0, lastDia = 0;
+  bool celOn = false, celStrong = false, haveDia = false;
   for (;;) {
     LedCfg lc = ledCfg;
     uint32_t now = millis();
@@ -2320,6 +2420,14 @@ static void ledTask(void*) {
       }
       lastVal = tv; haveLast = true;
     }
+    uint32_t dv = diaNow;                                   // Diamantes digitados: se subiram, também comemora
+    if (haveDia && dv > lastDia && lc.cel && dia.cel) {
+      bool strong = dia.ms > 0 && (dv / dia.ms) > (lastDia / dia.ms);
+      if (!celOn) { celOn = true; celStart = now; celStrong = strong; }
+      else if (strong && !celStrong) { celStart = now; celStrong = true; }
+      else if (strong == celStrong) celStart = now;
+    }
+    lastDia = dv; haveDia = true;
     uint8_t req = ledTestReq;
     if (req) { ledTestReq = 0; celOn = true; celStart = now; celStrong = (req == 2); }
     if (celOn && now - celStart >= ledCelDur(celStrong)) celOn = false;
@@ -2404,6 +2512,8 @@ void setup() {
   currentTarget(shownTarget, shownHave);
   dispVal = (float)shownTarget;
   renderAll(true, true, shownTarget, shownHave);
+  diaLoad();
+  dVal = (float)dia.v;
   ledLoad();
   xTaskCreatePinnedToCore(ledTask, "led", 4096, nullptr, 2, nullptr, 0);
   xTaskCreatePinnedToCore(netTask, "net", 16384, nullptr, 1, nullptr, 0);   // o Wi-Fi começa a conectar já, enquanto o Bluetooth sobe
@@ -2421,6 +2531,7 @@ void loop() {
     restartReq = false;
     if (dirtyCfg) cfgSave();
     if (dirtyLed) ledSave();
+    if (dirtyDia) diaSave();
     for (int i = 0; i < 2; i++) if (dirtyDisp[i]) dispSave(i);
     for (int i = 0; i < BLE_MAX_CLIENTS; i++) if (clients[i].used) bleServer->disconnect(clients[i].handle);
     delay(300);
@@ -2443,6 +2554,26 @@ void loop() {
     dispVal = animFrom + ((float)shownTarget - animFrom) * e;
     needRender = true;
   }
+  {                                                  // Diamantes: conta até o valor novo e, se algum display alterna, troca de tela
+    static uint32_t dShown = 0, dFrom = 0, dStart = 0, altAt = 0;
+    static bool dInit = false;
+    if (!dInit) { dShown = dia.v; dInit = true; altAt = now; }
+    if (dia.v != dShown) {
+      if (cfg.anim) { dFrom = (uint32_t)(dVal + 0.5f); dStart = now; dAnim = true; }
+      else { dVal = (float)dia.v; dAnim = false; needRender = true; }
+      dShown = dia.v;
+    }
+    if (dAnim) {
+      float t = (now - dStart) / 1200.0f;
+      if (t >= 1.0f) { t = 1.0f; dAnim = false; }
+      float e = 1.0f - powf(1.0f - t, 3.0f);
+      dVal = (float)dFrom + ((float)dShown - (float)dFrom) * e;
+      needRender = true;
+    }
+    bool alt = dia.s0 == 2 || (cfg.mode != 0 && dia.s1 == 2);
+    if (alt && now - altAt >= (uint32_t)dia.alt * 1000UL) { altAt = now; altPhase = !altPhase; needRender = true; }
+    if (!alt && altPhase) { altPhase = false; needRender = true; }
+  }
   vidTick(now);
 #if DEBUG_SERIAL
   {                                                  // enquanto uma animação toca, escreve a cada 2 s o estado da memória (acha vazamento e falta de pilha)
@@ -2462,13 +2593,14 @@ void loop() {
   if (full || va || vb) {
     if (full) { needRender = false; lastFrame = now; }
     needVid[0] = needVid[1] = false;
-    renderAll(full || va, full || vb, (uint32_t)(dispVal + 0.5f), shownHave);
+    renderAll(full || va, full || vb, animating ? (uint32_t)(dispVal + 0.5f) : shownTarget, shownHave);
   }
 
   // salva na memória flash 0,8 s depois da última alteração (sem desgastar: só grava quando você solta o controle)
-  if ((dirtyCfg || dirtyLed || dirtyDisp[0] || dirtyDisp[1]) && millis() - lastChange > 800) {
+  if ((dirtyCfg || dirtyLed || dirtyDia || dirtyDisp[0] || dirtyDisp[1]) && millis() - lastChange > 800) {
     if (dirtyCfg) { cfgSave(); dirtyCfg = false; }
     if (dirtyLed) { ledSave(); dirtyLed = false; }
+    if (dirtyDia) { diaSave(); dirtyDia = false; }
     for (int i = 0; i < 2; i++) if (dirtyDisp[i]) { dispSave(i); dirtyDisp[i] = false; }
   }
   delay(5);

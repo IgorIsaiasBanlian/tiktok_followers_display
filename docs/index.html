@@ -81,11 +81,12 @@ input[type=color]{width:46px;height:38px;padding:2px;border-radius:10px;backgrou
 .seg{display:inline-flex;background:rgba(0,0,0,.32);border:1px solid var(--line);border-radius:12px;padding:3px;gap:2px}
 .seg button{border:0;background:none;padding:7px 13px;border-radius:9px;cursor:pointer;color:var(--mut);font-weight:600}
 .seg button.on{background:var(--card2);color:var(--tx)}
-nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;justify-content:center;gap:4px;padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:rgba(11,12,20,.82);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-top:1px solid var(--line)}
-nav.tabs button{flex:1 1 0;max-width:150px;background:none;border:0;color:var(--mut);padding:7px 4px;border-radius:12px;cursor:pointer;font-size:.72rem;display:flex;flex-direction:column;align-items:center;gap:3px}
+nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;justify-content:flex-start;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;gap:4px;padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:rgba(11,12,20,.82);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-top:1px solid var(--line)}
+nav.tabs::-webkit-scrollbar{display:none}
+nav.tabs button{flex:1 0 auto;min-width:68px;max-width:150px;white-space:nowrap;background:none;border:0;color:var(--mut);padding:7px 4px;border-radius:12px;cursor:pointer;font-size:.72rem;display:flex;flex-direction:column;align-items:center;gap:3px}
 nav.tabs button svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 nav.tabs button.on{color:var(--acc);background:rgba(37,244,238,.09)}
-@media(min-width:900px){nav.tabs{position:static;background:none;border:0;backdrop-filter:none;justify-content:flex-start;padding:0 0 14px}nav.tabs button{flex-direction:row;max-width:none;flex:none;padding:9px 14px;font-size:.88rem;gap:8px}body{padding-bottom:30px}}
+@media(min-width:900px){nav.tabs{position:static;background:none;border:0;backdrop-filter:none;justify-content:flex-start;padding:0 0 14px;flex-wrap:wrap;overflow:visible}nav.tabs button{flex-direction:row;max-width:none;min-width:0;flex:none;padding:9px 12px;font-size:.88rem;gap:8px}body{padding-bottom:30px}}
 .tab{display:none}.tab.on{display:block;animation:fi .25s}
 @keyframes fi{from{opacity:0;transform:translateY(6px)}}
 details.sec{border:1px solid var(--line);border-radius:14px;margin-top:10px;background:rgba(255,255,255,.03)}
@@ -193,6 +194,7 @@ a{color:var(--acc)}
           <button data-t="telas"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18"/><path d="M8 12h8"/></svg>Aparência</button>
           <button data-t="wifi"><svg viewBox="0 0 24 24"><path d="M2 9a15 15 0 0 1 20 0"/><path d="M5.5 12.5a10 10 0 0 1 13 0"/><path d="M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19.5" r=".8"/></svg>Wi-Fi</button>
           <button data-t="imgs"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg>Imagens</button>
+          <button data-t="dia"><svg viewBox="0 0 24 24"><path d="M6 3h12l4 6-10 12L2 9z"/><path d="M2 9h20"/><path d="m9 3-3 6 6 12 6-12-3-6"/></svg>Diamantes</button>
           <button data-t="leds"><svg viewBox="0 0 24 24"><path d="M9 18h6"/><path d="M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>LEDs</button>
           <button data-t="disp"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Dispositivo</button>
         </nav>
@@ -280,6 +282,45 @@ a{color:var(--acc)}
         </div>
 
         <!-- DISPOSITIVO -->
+        <!-- DIAMANTES -->
+        <div class="tab" id="tab-dia">
+          <div class="card">
+            <h2>Diamantes</h2>
+            <p class="sub">O TikTok não mostra publicamente o total de Diamantes de um criador, então aqui você digita o número (o mesmo que aparece no app) e a placa o exibe. O valor fica gravado na placa.</p>
+            <label class="f" for="inDiaV">Diamantes a mostrar</label>
+            <div class="row"><input type="number" id="inDiaV" min="0" max="4000000000" inputmode="numeric" placeholder="0"><button class="btn pri" id="btnDiaSet" type="button" style="flex:none">Aplicar</button></div>
+            <div class="row" style="margin-top:10px" id="diaChips"></div>
+            <div class="hint" id="diaHint"></div>
+          </div>
+          <div class="card">
+            <h2>O que cada tela mostra</h2>
+            <p class="sub">Escolha seguidores, Diamantes, ou os dois alternando.</p>
+            <label class="f" for="inDiaS0" id="lblDiaS0">Tela 1</label>
+            <select id="inDiaS0"><option value="0">Seguidores</option><option value="1">Diamantes</option><option value="2">Alternar seguidores e Diamantes</option></select>
+            <div id="diaS1Box"><label class="f" for="inDiaS1">Tela 2</label>
+            <select id="inDiaS1"><option value="0">Seguidores</option><option value="1">Diamantes</option><option value="2">Alternar seguidores e Diamantes</option></select></div>
+            <div id="diaAltBox"><label class="f" for="inDiaAlt">Trocar a cada <span class="hint" id="diaAltV"></span></label><div class="ctl"><input type="range" id="inDiaAlt" min="2" max="60" step="1"></div></div>
+            <div class="hint" id="diaModeHint"></div>
+          </div>
+          <div class="card">
+            <h2>Aparência quando mostra Diamantes</h2>
+            <p class="sub">O restante (fundo, fontes, posições, anéis) segue a aba Aparência.</p>
+            <label class="f" for="inDiaLb">Rótulo (no lugar de “seguidores”)</label><input type="text" id="inDiaLb" maxlength="24" placeholder="diamantes">
+            <div class="line"><span>Trocar o ícone pelo diamante</span><span class="sw"><input type="checkbox" id="swDiaIc"><i></i></span></div>
+            <div class="line"><span>Cor própria para o número</span><span class="sw"><input type="checkbox" id="swDiaUc"><i></i></span></div>
+            <div id="diaColBox"><label class="f" for="inDiaCol">Cor do número e do diamante</label><input type="color" id="inDiaCol" style="width:100%;height:42px;padding:2px"></div>
+            <label class="f" for="inDiaGl">Meta da barra de progresso <span class="hint">(se a barra estiver ligada na aba Aparência)</span></label>
+            <input type="number" id="inDiaGl" min="1" inputmode="numeric">
+          </div>
+          <div class="card">
+            <h2>Fita de LEDs</h2>
+            <p class="sub">Quando os Diamantes sobem, a fita comemora como nos seguidores (precisa de a fita estar ligada e a comemoração ligada na aba LEDs).</p>
+            <div class="line"><span>Comemorar novos Diamantes</span><span class="sw"><input type="checkbox" id="swDiaCel"><i></i></span></div>
+            <label class="f" for="inDiaMs">Marco a cada quantos Diamantes <span class="hint">(0 = sem festa grande)</span></label>
+            <input type="number" id="inDiaMs" min="0" inputmode="numeric">
+          </div>
+        </div>
+
         <div class="tab" id="tab-leds">
           <div class="card">
             <h2>Fita de LEDs</h2>
@@ -493,7 +534,7 @@ const hmacHex = async (k, m) => toHex(await hmac(k, m));
 // Senha do Wi-Fi: cifrada com fluxo de chave derivado da chave do login + nonce (veja o firmware)
 async function wifiPacket(K, nonce, ssid, pass) {
   const pb = te.encode(pass);
-  if (pb.length > 63) throw new Error('A senha do Wi-Fi pode ter no máximo 63 bytes.');
+  if (pb.length > 63) throw uerr('A senha do Wi-Fi é longa demais (no máximo 63 caracteres).');
   const ks = new Uint8Array(64);
   ks.set(await hmac(K, 'wifi-enc|' + nonce + '|0'), 0); ks.set(await hmac(K, 'wifi-enc|' + nonce + '|1'), 32);
   const c = toHex(pb.map((b, i) => b ^ ks[i]));
@@ -518,7 +559,7 @@ const FONT_CSS = [
   'bold 1em Georgia,"Times New Roman",serif', 'bold 1em "Courier New",monospace', '1em Verdana,sans-serif', '1em Verdana,sans-serif', '300 1em "Trebuchet MS",sans-serif',
   '200 1em "Helvetica Neue",Arial,sans-serif', 'italic 1em "Brush Script MT","Segoe Script",cursive', 'italic 1em "Brush Script MT","Segoe Script",cursive', '1em Tahoma,sans-serif', '1em Tahoma,sans-serif'];
 const FONT_EM = [64, 100, 47, 47, 47, 47, 24, 40, 32, 24, 24, 32, 26, 16];
-const ICONS = ['Nenhum', 'Imagem da biblioteca', 'Nota musical', 'Coração', 'Estrela', 'Pessoa'];
+const ICONS = ['Nenhum', 'Imagem da biblioteca', 'Nota musical', 'Coração', 'Estrela', 'Pessoa', 'Diamante'];
 const BGMODES = ['Cor sólida', 'Degradê vertical', 'Degradê horizontal', 'Degradê diagonal', 'Degradê radial'];
 const SEC = (t, items, open) => ({ t, items, open });
 const S_ = (k, l, type, o) => Object.assign({ k, l, type }, o || {});
@@ -571,7 +612,7 @@ function onRx(text) {
 }
 function request(cmd, pred, ms) {
   return new Promise((res, rej) => {
-    const w = { pred, res, rej, to: setTimeout(() => { const k = waiters.indexOf(w); if (k >= 0) waiters.splice(k, 1); rej(new Error('Sem resposta da placa.')); }, ms || 6000) };
+    const w = { pred, res, rej, to: setTimeout(() => { const k = waiters.indexOf(w); if (k >= 0) waiters.splice(k, 1); rej(uerr('A placa não respondeu. Confira se ela está ligada e perto, e tente de novo.')); }, ms || 6000) };
     waiters.push(w); send(cmd);
   });
 }
@@ -589,6 +630,7 @@ function handleEvent(ev) {
       Object.assign(S.disp[d], v); renderDispAll(); break;
     }
     case 'led': if (!Object.keys(ledPend).length) { S.led = ev; renderLed(); } break;
+    case 'dia': if (!Object.keys(diaPend).length) { S.dia = ev; renderDia(); drawPreviews(); } break;
     case 'stat': S.stat = ev; renderStat(); break;
     case 'scan': renderScan(ev.l); break;
     case 'err': if (ev.err === 'auth' && S.authed) { S.authed = false; if (S.K) autoRelogin(); } break;
@@ -604,6 +646,40 @@ let chCmd, chImg, chEvt, chOta, chVid, reconnecting = false, gq = Promise.resolv
 const capChunk = n => (chCmd && !chCmd.writeValueWithResponse) ? Math.min(n, 178) : n;
 // Texto de um erro, mesmo quando o navegador rejeita com um número ou texto solto
 function errTxt(e) { if (e && (e.name || e.message)) return (e.name || 'Erro') + (e.message ? ': ' + e.message : ''); return 'código ' + String(e); }
+// Mensagens para quem usa a página: sem códigos nem nomes técnicos. O detalhe vai só para o console do navegador.
+function uerr(msg) { const e = new Error(msg); e.ux = true; return e; }
+function friendly(e, fallback) {
+  if (window.console) console.log('erro técnico:', errTxt(e));
+  if (e && e.ux) return e.message;
+  const n = e && e.name, m = String((e && e.message) || e || '');
+  if (n === 'NotAllowedError' || n === 'SecurityError') return 'O navegador não permitiu usar o Bluetooth. Ligue o Bluetooth do aparelho, permita o acesso para este navegador e tente de novo.';
+  if (n === 'NotSupportedError') return 'Este aparelho ou navegador não consegue falar com a placa por Bluetooth.';
+  if (n === 'NetworkError' || /gatt|disconnect|connection|device/i.test(m)) return 'A conexão com a placa caiu. Chegue mais perto, confira se ela está ligada e tente de novo.';
+  if (n === 'InvalidStateError') return 'A conexão com a placa não está pronta. Toque em Conectar e tente de novo.';
+  if (n === 'AbortError') return 'A operação foi cancelada.';
+  return fallback || 'Algo deu errado. Tente de novo.';
+}
+const BOARD_ERR = {
+  busy: 'A placa está ocupada com outra tarefa. Espere um instante e tente de novo.',
+  locked: 'Muitas tentativas. Aguarde um pouco e tente de novo.',
+  nonce: 'A sessão expirou. Tente de novo.',
+  creds: 'A placa não aceitou a autorização. Entre de novo e tente outra vez.',
+  auth: 'Você precisa entrar de novo.',
+  params: 'A placa não aceitou os dados enviados. Confira o que digitou e tente de novo.',
+  fs: 'A memória de arquivos da placa não está disponível.',
+  mem: 'A placa está com pouca memória. Reinicie-a e tente de novo.',
+  space: 'Não há espaço livre na placa. Apague uma imagem ou animação e tente de novo.',
+  size: 'O arquivo é grande demais para a placa.',
+  begin: 'A placa não conseguiu preparar a atualização. Grave o firmware por cabo uma vez e tente de novo.',
+  order: 'O envio foi interrompido. Tente de novo, com a placa mais perto.',
+  overrun: 'O envio falhou. Tente de novo, com a placa mais perto.',
+  timeout: 'A placa demorou demais para responder. Tente de novo.',
+  write: 'A placa não conseguiu gravar. Tente de novo.',
+  hash: 'O arquivo chegou com defeito ao ser enviado. Nada foi alterado; tente de novo.',
+  end: 'A placa recusou o arquivo: ele não parece ser um programa válido para ela. Nada foi alterado.',
+  format: 'A placa recusou o arquivo (formato não aceito).'
+};
+const boardErr = c => BOARD_ERR[c] || 'A placa não conseguiu concluir. Tente de novo.';
 const nap = ms => new Promise(r => setTimeout(r, ms));
 function noBluetoothText() {
   return !window.isSecureContext
@@ -629,11 +705,11 @@ async function btConnect(all) {
     chosen = await navigator.bluetooth.requestDevice(all
       ? { acceptAllDevices: true, optionalServices: [UUID.svc] }
       : { filters: [{ services: [UUID.svc] }] });
-    if (!chosen || !chosen.gatt) throw new Error('o navegador não devolveu um dispositivo');
+    if (!chosen || !chosen.gatt) throw uerr('O navegador não devolveu a placa. Tente de novo.');
   } catch (e) {
     if (window.console) console.log('requestDevice:', errTxt(e));
     setPill('Desconectado');
-    if (!(e && e.name === 'NotFoundError')) say('Não foi possível abrir a lista de dispositivos (' + errTxt(e) + '). Confira se o Bluetooth está ligado e tente de novo.');
+    if (!(e && e.name === 'NotFoundError')) say('Não foi possível abrir a lista de dispositivos. ' + friendly(e, 'Confira se o Bluetooth está ligado e tente de novo.'));
     $('btnAll').classList.remove('hide');
     return;
   } finally { clearTimeout(slow); }
@@ -646,7 +722,7 @@ async function btConnect(all) {
       catch (e) {
         if (window.console) console.log('conexão:', errTxt(e));
         try { device.gatt.disconnect(); } catch (x) { }
-        if (i === 2) { setPill('Falha ao conectar'); say('Não foi possível conectar (' + errTxt(e) + '). Chegue mais perto da placa e tente de novo; se não funcionar, toque em “Mostrar todos os dispositivos”.'); $('btnAll').classList.remove('hide'); }
+        if (i === 2) { setPill('Falha ao conectar'); say('Não foi possível conectar à placa. ' + friendly(e, 'Chegue mais perto dela e tente de novo.') + ' Se não funcionar, toque em “Mostrar todos os dispositivos”.'); $('btnAll').classList.remove('hide'); }
         else await nap(600);
       }
     }
@@ -667,12 +743,12 @@ async function autoReconnect() {
     for (const d of list) {
       try {
         device = d; d.removeEventListener('gattserverdisconnected', onGattLost); d.addEventListener('gattserverdisconnected', onGattLost);
-        await Promise.race([gattOpen(), new Promise((_, rj) => setTimeout(() => rj(new Error('a placa não respondeu em 8 s (ligada e perto?)')), 8000))]);
+        await Promise.race([gattOpen(), new Promise((_, rj) => setTimeout(() => rj(uerr('A placa não respondeu. Confira se ela está ligada e perto.')), 8000))]);
         manualClose = false; await beginSession(true); return true;
-      } catch (e) { why = (e && e.message) || String(e); try { d.gatt.disconnect(); } catch (x) { } }
+      } catch (e) { why = friendly(e); try { d.gatt.disconnect(); } catch (x) { } }
     }
-    remNote('Não consegui reconectar sozinho (' + why + '). Toque em Conectar e escolha a placa.');
-  } catch (e) { remNote('Reconexão automática falhou (' + ((e && e.message) || e) + '). Toque em Conectar e escolha a placa.'); }
+    remNote('Não foi possível reconectar sozinho. Toque em Conectar e escolha a placa.');
+  } catch (e) { friendly(e); remNote('Não foi possível reconectar sozinho. Toque em Conectar e escolha a placa.'); }
   setPill('Desconectado'); return false;
 }
 async function gattOpen() {
@@ -722,7 +798,7 @@ async function beginSession(silent) {
   setPill('Conectado', 'on');
   if (S.K && S.user) { try { if (await tryLoginWithKey(S.user, S.K, S.salt)) return; } catch (e) { } }
   let rem = null; try { rem = JSON.parse(localStorage.getItem(LSK) || 'null'); } catch (e) { }
-  if (rem && rem.u && rem.k && rem.s) { try { if (await tryLoginWithKey(rem.u, fromHex(rem.k), rem.s)) return; } catch (e) { keyWhy = 'Erro ao usar o login salvo: ' + ((e && e.message) || e); } }
+  if (rem && rem.u && rem.k && rem.s) { try { if (await tryLoginWithKey(rem.u, fromHex(rem.k), rem.s)) return; } catch (e) { friendly(e); keyWhy = 'Não foi possível usar o login salvo. Entre com seu usuário e senha.'; } }
   show('viewLogin'); if (keyWhy) loginMsg(keyWhy); $('lgPass').focus();
 }
 async function tryLoginWithKey(user, K, saltExpected) {
@@ -750,8 +826,8 @@ async function doLogin() {
       S.K = K; S.user = user; S.salt = n.salt;
       try { if ($('lgRem').checked) localStorage.setItem(LSK, JSON.stringify({ u: user, k: toHex(K), s: n.salt })); else localStorage.removeItem(LSK); } catch (e) { }
       $('lgPass').value = ''; onAuthed();
-    } else loginMsg(a.wait ? 'Usuário ou senha incorretos. Aguarde ' + a.wait + ' s antes de tentar de novo.' : (a.err === 'nonce' ? 'O desafio expirou, tente de novo.' : 'Usuário ou senha incorretos.'));
-  } catch (e) { loginMsg(e.message || String(e)); }
+    } else loginMsg(a.wait ? 'Usuário ou senha incorretos. Aguarde ' + a.wait + ' s antes de tentar de novo.' : (a.err === 'nonce' ? 'A sessão expirou. Tente de novo.' : 'Usuário ou senha incorretos.'));
+  } catch (e) { loginMsg(friendly(e, 'Não foi possível entrar. Tente de novo.')); }
   finally { $('btnLogin').disabled = false; }
 }
 async function autoRelogin() { try { if (!(await tryLoginWithKey(S.user, S.K, S.salt))) { S.K = null; show('viewLogin'); } } catch (e) { show('viewLogin'); } }
@@ -806,7 +882,8 @@ function fmtNum(v, num, cmp) {
 }
 const slotImg = {};   // cache de miniaturas {slot: {w,h,canvas}}
 const vidThumb = {};  // primeiro quadro de cada animação (Image)
-function drawScene(cv, d) {
+function drawScene(cv, d, showDia) {
+  const D = S.dia, sd = !!(showDia && D);
   const c = cv.getContext('2d'); c.clearRect(0, 0, 240, 240);
   c.save(); c.beginPath(); c.arc(120, 120, 120, 0, 7); c.clip();
   const c1 = rgb(d.c1 || '000000'), c2 = rgb(d.c2 || '000000'); let g;
@@ -835,18 +912,18 @@ function drawScene(cv, d) {
   let edge = 120;
   if (d.rg) { ring(edge - d.rgw, edge, d.rgc); edge -= d.rgw; }
   if (d.rg2) { edge -= 2; ring(edge - 2, edge, d.rg2c); edge -= 2; }
-  const val = (S.cfg && S.cfg.src === 2) ? S.cfg.man : (S.stat && S.stat.have ? S.stat.val : null);
+  const val = sd ? D.v : ((S.cfg && S.cfg.src === 2) ? S.cfg.man : (S.stat && S.stat.have ? S.stat.val : null));
   if (d.ar) {
     const out = edge - 3; let inn = out - d.arw; if (inn < 10) inn = 10;
     ring(inn, out, d.art);
-    const p = Math.min(1, (val || 0) / (d.arg || 1));
+    const p = Math.min(1, (val || 0) / ((sd ? D.gl : d.arg) || 1));
     if (p > 0) { c.beginPath(); c.arc(120, 120, (inn + out) / 2, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p); c.lineWidth = out - inn; c.strokeStyle = rgb(d.arc); c.stroke(); }
   }
-  if (d.ic == 1) { if (d.ics >= 1) putImg(d.ics, 120 + d.icx, 120 + d.icy); } else if (d.ic >= 2) icon(c, d.ic, 120 + d.icx, 120 + d.icy, d.icz, rgb(d.icc));
+  if (d.ic == 1) { if (d.ics >= 1) putImg(d.ics, 120 + d.icx, 120 + d.icy); } else if (d.ic >= 2) { const dk = sd && D.ic; icon(c, dk ? 6 : d.ic, 120 + d.icx, 120 + d.icy, d.icz, rgb(dk && D.uc ? D.col : d.icc)); }
   const num = val === null ? '---' : fmtNum(val, S.cfg ? S.cfg.num : 1, S.cfg ? S.cfg.cmp : 0);
   const uname = S.cfg ? hexStr(S.cfg.u) : '';
   const usr = uname ? (d.um == 0 ? '@' + uname : uname) : '';
-  txt(c, d, 'n', num); txt(c, d, 'l', hexStr(d.lt)); txt(c, d, 'u', usr); txt(c, d, 't', hexStr(d.tt));
+  txt(c, sd && D.uc ? Object.assign({}, d, { nc: D.col }) : d, 'n', num); txt(c, d, 'l', hexStr(sd ? D.lb : d.lt)); txt(c, d, 'u', usr); txt(c, d, 't', hexStr(d.tt));
   c.restore();
 }
 function txt(c, d, p, s) {
@@ -878,6 +955,13 @@ function icon(c, k, cx, cy, s, col) {
   } else if (k == 5) {
     c.beginPath(); c.arc(cx, cy - s * .22, s * .18, 0, 7); c.fill();
     c.beginPath(); c.arc(cx, cy + s * .48, s * .38, Math.PI, 0); c.fill();
+  } else if (k == 6) {   // diamante (a mesma forma do firmware)
+    const tw = s * .30, hw = s * .50, ty = cy - s * .28, gy = cy - s * .06, by = cy + s * .46;
+    c.beginPath(); c.moveTo(cx - tw, ty); c.lineTo(cx + tw, ty); c.lineTo(cx + hw, gy); c.lineTo(cx, by); c.lineTo(cx - hw, gy); c.closePath(); c.fill();
+    const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(col);
+    c.strokeStyle = m ? 'rgb(' + [1, 2, 3].map(i => Math.floor(parseInt(m[i], 16) * .6)).join(',') + ')' : 'rgba(0,0,0,.4)'; c.lineWidth = 1;
+    c.beginPath(); c.moveTo(cx - hw, gy); c.lineTo(cx + hw, gy); c.moveTo(cx - tw, ty); c.lineTo(cx - tw / 2, gy); c.moveTo(cx + tw, ty); c.lineTo(cx + tw / 2, gy);
+    c.moveTo(cx - tw / 2, gy); c.lineTo(cx, by); c.moveTo(cx + tw / 2, gy); c.lineTo(cx, by); c.stroke();
   }
 }
 const prevCv = [];
@@ -894,7 +978,7 @@ function drawPreviews() {
   if (!S.cfg) return;
   const same = S.mode === 0;
   for (let i = 0; i < 2; i++) {
-    drawScene(prevCv[i], same ? S.disp[0] : S.disp[i]);
+    drawScene(prevCv[i], same ? S.disp[0] : S.disp[i], diaShowPrev(i));
     const w = prevCv[i].parentNode; w.classList.toggle('sel', !same && S.sel === i); w.lastChild.textContent = same ? 'Tela ' + (i + 1) + ' (igual)' : 'Tela ' + (i + 1);
   }
 }
@@ -1036,6 +1120,61 @@ function bindLed() {
   ledPreviewFrame();
 }
 
+/* ===================== Diamantes (valor digitado) ===================== */
+let diaPhase = false;
+function diaShowPrev(i) {
+  const D = S.dia; if (!D) return false;
+  const sv = (S.mode === 0 || i === 0) ? D.s0 : D.s1;
+  return sv === 2 ? diaPhase : sv === 1;
+}
+let diaLast = 0;
+function diaTick() {   // na prévia, a tela que alterna troca sozinha, como na placa
+  const D = S.dia, now = performance.now();
+  if (D && (D.s0 === 2 || (S.mode === 1 && D.s1 === 2))) { if (now - diaLast >= (D.alt || 6) * 1000) { diaLast = now; diaPhase = !diaPhase; drawPreviews(); } }
+  else { diaLast = now; if (diaPhase) { diaPhase = false; drawPreviews(); } }
+}
+const diaPend = {}; let diaTimer = null;
+function diaFlush() { const ks = Object.keys(diaPend); if (!ks.length) return; send('dia ' + ks.map(k => k + '=' + diaPend[k]).join('&')); for (const k of ks) delete diaPend[k]; }
+function setDia(k, v, now) {
+  if (!S.dia) return;
+  S.dia[k] = (k === 'col' || k === 'lb') ? String(v) : +v;
+  diaPend[k] = v; renderDia(); drawPreviews();
+  clearTimeout(diaTimer); if (now) diaFlush(); else diaTimer = setTimeout(diaFlush, 250);
+}
+function renderDia() {
+  const D = S.dia; if (!D) return;
+  const set = (id, v) => { const e = $(id); if (document.activeElement !== e) e.value = v; };
+  set('inDiaV', D.v); set('inDiaS0', D.s0); set('inDiaS1', D.s1); set('inDiaAlt', D.alt); $('diaAltV').textContent = D.alt + ' s';
+  set('inDiaLb', hexStr(D.lb)); $('swDiaIc').checked = !!D.ic; $('swDiaUc').checked = !!D.uc; set('inDiaCol', '#' + D.col); set('inDiaGl', D.gl);
+  $('swDiaCel').checked = !!D.cel; set('inDiaMs', D.ms);
+  const same = S.mode === 0;
+  $('lblDiaS0').textContent = same ? 'Telas (as duas iguais)' : 'Tela 1';
+  $('diaS1Box').classList.toggle('hide', same);
+  $('diaAltBox').classList.toggle('hide', !(D.s0 === 2 || (!same && D.s1 === 2)));
+  $('diaColBox').classList.toggle('hide', !D.uc && !D.ic);
+  $('diaModeHint').textContent = same ? 'As duas telas estão em modo “Iguais” (painel “Telas”, ao lado da pré-visualização); para cada uma mostrar uma coisa, mude para “Diferentes”.' : 'Cada tela escolhe o que mostra. Com “Diferentes” e o CS do display 2 separado, uma pode mostrar seguidores e a outra, Diamantes.';
+  $('diaHint').textContent = D.v ? 'Mostrando: ' + fmtNum(D.v, S.cfg ? S.cfg.num : 1, S.cfg ? S.cfg.cmp : 0) + ' Diamantes.' : 'Nenhum valor informado ainda.';
+}
+function bindDia() {
+  const apply = () => { const n = Math.max(0, Math.min(4000000000, Math.floor(+$('inDiaV').value || 0))); $('inDiaV').value = n; setDia('v', n, true); toast('Diamantes atualizados.', 'ok'); };
+  $('btnDiaSet').onclick = apply;
+  $('inDiaV').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); apply(); } };
+  const chips = $('diaChips');
+  [['+100', 100], ['+500', 500], ['+1.000', 1000], ['+10.000', 10000]].forEach(([t, n]) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn sm'; b.textContent = t; b.onclick = () => { if (!S.dia) return; setDia('v', Math.min(4000000000, S.dia.v + n), true); }; chips.appendChild(b); });
+  const z = document.createElement('button'); z.type = 'button'; z.className = 'btn sm dng'; z.textContent = 'Zerar'; z.onclick = () => { if (S.dia && confirm('Zerar os Diamantes?')) setDia('v', 0, true); }; chips.appendChild(z);
+  $('inDiaS0').onchange = e => setDia('s0', e.target.value, true);
+  $('inDiaS1').onchange = e => setDia('s1', e.target.value, true);
+  $('inDiaAlt').oninput = e => setDia('alt', e.target.value);
+  $('inDiaLb').oninput = e => setDia('lb', strHex(e.target.value.slice(0, 24)));
+  $('swDiaIc').onchange = e => setDia('ic', e.target.checked ? 1 : 0, true);
+  $('swDiaUc').onchange = e => setDia('uc', e.target.checked ? 1 : 0, true);
+  $('inDiaCol').oninput = e => setDia('col', e.target.value.slice(1));
+  $('inDiaGl').onchange = e => setDia('gl', Math.max(1, Math.floor(+e.target.value || 1)), true);
+  $('swDiaCel').onchange = e => setDia('cel', e.target.checked ? 1 : 0, true);
+  $('inDiaMs').onchange = e => setDia('ms', Math.max(0, Math.floor(+e.target.value || 0)), true);
+  setInterval(diaTick, 250);
+}
+
 /* ===================== Interface: perfil / dispositivo ===================== */
 const hasCs2 = () => S.cfg && S.cfg.cs2 >= 0;
 let ivSync = false;
@@ -1062,22 +1201,40 @@ function renderCfg() {
   $('segDispWrap').classList.toggle('hide', c.mode !== 1);
   $('modeHint').textContent = c.mode === 0 ? 'Os dois displays mostram a mesma imagem. Você edita só uma configuração.' : (hasCs2() ? 'Cada display tem a sua própria configuração.' : 'Atenção: o CS do display 2 está em paralelo; por hardware, os dois ainda mostrarão a mesma imagem até você separar o fio (aba Dispositivo).');
   if (c.mode === 0) S.sel = 0;
-  renderSlots(); renderEditor(); drawPreviews();
+  renderSlots(); renderEditor(); drawPreviews(); renderDia();
 }
 function renderStat() {
   const s = S.stat, c = S.cfg; if (!s) return;
   const val = (c && c.src === 2) ? c.man : (s.have ? s.val : null);
   $('bigNum').textContent = val === null ? '---' : fmtNum(val, c ? c.num : 1, 0);
-  const errs = ['', 'sem Wi-Fi', 'configure o usuário/URL', 'falha de rede', 'erro HTTP ' + s.http, 'o TikTok respondeu, mas sem o número de seguidores', 'pouca memória', 'o TikTok bloqueou ou pediu verificação anti-robô'];
-  $('bigSub').textContent = s.have ? (s.ca ? 'último valor salvo; atualizando…' : 'atualizado há ' + dur(s.ago)) : (s.err ? errs[s.err] : 'aguardando dados');
+  // Cada frase diz onde está o problema (Wi-Fi, internet, TikTok, configuração) e o que fazer, sem códigos.
+  const custom = c && c.src === 1, who = custom ? 'o endereço (URL) que você informou' : 'o TikTok';
+  const httpMsg = h => h === 404 ? (custom ? 'O endereço (URL) informado não foi encontrado. Confira se está certo.' : 'O TikTok não encontrou esse perfil. Confira o nome de usuário na aba Perfil.')
+    : (h === 403 || h === 429) ? (custom ? 'O endereço informado' : 'O TikTok') + ' recusou o acesso da placa, por excesso de pedidos ou bloqueio. Aumente o intervalo de atualização.'
+    : h >= 500 ? 'O servidor d' + (custom ? 'o endereço informado' : 'o TikTok') + ' está com problema no momento. A placa tenta de novo sozinha.'
+    : 'Não foi possível ler os dados agora (o site respondeu com um problema). A placa tenta de novo sozinha.';
+  const errFull = [null,
+    'A placa está sem Wi-Fi. Configure a rede na aba Wi-Fi.',
+    custom ? 'Falta informar o endereço (URL) na aba Perfil.' : 'Falta informar o usuário do TikTok na aba Perfil.',
+    'A placa está no Wi-Fi, mas não conseguiu falar com ' + who + '. Confira se a sua rede está com internet.',
+    httpMsg(s.http | 0),
+    custom ? 'O endereço respondeu, mas sem o número procurado. Confira o endereço e o nome do campo na aba Perfil.' : 'O TikTok respondeu, mas sem o número de seguidores. Confira se o perfil existe e é público.',
+    'A placa ficou sem memória para ler a resposta. Ela tenta de novo sozinha.',
+    'O TikTok pediu uma verificação anti-robô e barrou a placa. Tente de novo mais tarde ou aumente o intervalo de atualização.'];
+  const errShort = [null, 'sem Wi-Fi', custom ? 'falta o endereço (URL)' : 'falta o usuário do TikTok', 'sem acesso à internet ou ao ' + (custom ? 'endereço' : 'TikTok'), (s.http === 404) ? (custom ? 'endereço não encontrado' : 'perfil não encontrado') : (s.http === 403 || s.http === 429) ? 'acesso recusado pelo ' + (custom ? 'endereço' : 'TikTok') : 'serviço com problema no momento', custom ? 'sem o número no endereço' : 'TikTok respondeu sem o número', 'pouca memória na placa', 'TikTok barrou a placa'];
+  $('bigSub').textContent = s.have ? (s.ca ? 'último valor salvo; atualizando…' : 'atualizado há ' + dur(s.ago)) : (s.err ? errShort[s.err] || 'não foi possível atualizar' : 'aguardando dados');
   const wf = ['Desligado', 'Sem rede configurada', 'Conectando…', 'Conectado', 'Desligado entre as leituras (modo economia)'];
-  const kv = [['Wi-Fi', wf[s.w] + (s.w === 3 ? ' · ' + s.ip + ' · ' + s.rssi + ' dBm' : '')], ['Último erro', s.err ? errs[s.err] : 'nenhum'], ['Origem do número', s.ca ? 'memória da placa (último valor)' : (['—', 'página do perfil', 'página “embed” do perfil', 'URL personalizada'][s.ls | 0] || '—')], ['Última resposta', s.lb ? Math.round(s.lb / 1024) + ' KB' : '—'],
-    ['Buscas', s.ok + ' ok · ' + s.fail + ' falhas'], ['Memória livre', Math.round(s.heap / 1024) + ' KB · PSRAM ' + Math.round(s.psram / 1024) + ' KB'], ['Ligada há', dur(s.up)]];
+  const sig = s.rssi >= -60 ? 'sinal forte' : s.rssi >= -75 ? 'sinal médio' : 'sinal fraco';
+  const srcName = ['—', 'perfil público do TikTok', 'perfil público do TikTok', 'endereço personalizado (URL)'][s.ls | 0] || '—';
+  const kv = [['Wi-Fi', wf[s.w] + (s.w === 3 ? ' (' + sig + ')' : '')],
+    ['Situação da leitura', s.err ? (errFull[s.err] || 'Não foi possível atualizar agora. A placa tenta de novo sozinha.') : 'Tudo certo'],
+    ['De onde vem o número', s.ca ? 'último valor guardado na placa (atualizando)' : srcName],
+    ['Leituras', s.ok + ' com sucesso · ' + s.fail + ' sem sucesso'], ['Ligada há', dur(s.up)]];
   $('statKv').innerHTML = kv.map(r => '<b>' + r[0] + '</b><span>' + r[1] + '</span>').join('');
   const nt = $('statNote'), bad = (s.err === 5 || s.err === 7) && c && c.src === 0;
   nt.classList.toggle('hide', !bad);
-  if (bad) nt.textContent = (s.err === 7 ? 'O TikTok parece estar barrando a placa (verificação anti-robô). ' : 'O TikTok entregou uma página sem o número. ') + 'Esse tipo de leitura é frágil e pode depender do seu provedor de internet. Para um resultado estável, use a fonte “URL personalizada” com um serviço que devolva o número em JSON (veja o README). O monitor serial da placa mostra o início da resposta recebida.';
-  renderSlots(true); drawPreviews();
+  if (bad) nt.textContent = 'O TikTok não está entregando o número de seguidores para a placa. Isso acontece de vez em quando, porque ele não oferece um serviço oficial para isso. A placa tenta de novo sozinha; se continuar assim por muito tempo, use a fonte “URL personalizada” na aba Perfil (veja o README).';
+  renderSlots(true); renderVSlots(); if (S.disp[S.sel] && Object.keys(S.disp[S.sel]).length) refreshEditorValues(); drawPreviews();
 }
 function dur(s) { s = Math.round(s); if (s < 60) return s + ' s'; if (s < 3600) return Math.floor(s / 60) + ' min'; if (s < 86400) return Math.floor(s / 3600) + ' h ' + Math.floor(s % 3600 / 60) + ' min'; return Math.floor(s / 86400) + ' d'; }
 
@@ -1144,6 +1301,14 @@ function buildField(it, d) {
 }
 const vidNames = () => { const n = S.cfg ? (S.cfg.nvids || 4) : 4, o = []; for (let i = 1; i <= n; i++) { const v = S.stat && S.stat.vd && S.stat.vd[i - 1]; o.push('Animação ' + i + (v && v[0] ? ' (' + v[0] + ' quadros, ' + (v[0] / v[1]).toFixed(1) + ' s)' : ' (vazia)')); } return o; };
 const slotNames = () => { const n = S.cfg ? S.cfg.nslots : 4, o = []; for (let i = 1; i <= n; i++) { const im = S.stat && S.stat.im && S.stat.im[i - 1]; o.push('Imagem ' + i + (im && im[0] ? ' (' + im[0] + '×' + im[1] + ')' : ' (vazia)')); } return o; };
+// Atualiza o estado dos espaços (imagens/animações) na hora, sem esperar o próximo "status" da placa, e refaz os nomes nos campos de escolha.
+function setSlotLocal(kind, slot, info) {
+  if (!S.stat) return;
+  const key = kind === 'img' ? 'im' : 'vd', n = kind === 'img' ? (S.cfg ? S.cfg.nslots : 4) : (S.cfg ? (S.cfg.nvids || 4) : 4);
+  if (!Array.isArray(S.stat[key])) S.stat[key] = Array.from({ length: n }, () => [0, 0, 0]);
+  S.stat[key][slot - 1] = info;
+  renderSlots(true); renderVSlots(); refreshEditorValues(); drawPreviews();
+}
 function refreshEditorValues() {
   const d = S.sel, data = S.disp[d];
   $('editor').querySelectorAll('[data-k]').forEach(el => {
@@ -1182,8 +1347,8 @@ async function saveWifi() {
     if (n.t === 'locked') return toast('Aguarde ' + n.wait + ' s.', 'err');
     const pk = await wifiPacket(S.K, n.nonce, ssid, pass);
     const r = await request('wifi ' + pk, e => e.t === 'wifi');
-    if (r.ok) { toast('Wi-Fi salvo. Conectando…', 'ok'); $('inWpass').value = ''; } else toast('A placa recusou (' + r.err + ').', 'err');
-  } catch (e) { toast(e.message || String(e), 'err'); }
+    if (r.ok) { toast('Wi-Fi salvo. Conectando…', 'ok'); $('inWpass').value = ''; } else toast(boardErr(r.err) + (r.wait ? ' Aguarde ' + r.wait + ' s.' : ''), 'err');
+  } catch (e) { toast(friendly(e), 'err'); }
 }
 
 /* ===================== Imagens ===================== */
@@ -1200,7 +1365,7 @@ function renderSlots(light) {
     w.appendChild(th); const sm = document.createElement('small'); sm.textContent = 'Imagem ' + i + (dim[0] ? ' · ' + dim[0] + '×' + dim[1] : ''); w.appendChild(sm);
     const r = document.createElement('div'); r.className = 'row'; r.style.gap = '6px';
     const up = document.createElement('button'); up.className = 'btn sm'; up.textContent = 'Enviar'; up.onclick = () => openImgModal(i);
-    const del = document.createElement('button'); del.className = 'btn sm dng'; del.textContent = 'Apagar'; del.disabled = !dim[0]; del.onclick = () => { send('imgdel s=' + i); try { localStorage.removeItem('tkimg' + i); } catch (e) { } delete slotImg[i]; };
+    const del = document.createElement('button'); del.className = 'btn sm dng'; del.textContent = 'Apagar'; del.disabled = !dim[0]; del.onclick = () => { send('imgdel s=' + i); try { localStorage.removeItem('tkimg' + i); } catch (e) { } delete slotImg[i]; setSlotLocal('img', i, [0, 0]); send('status'); };
     r.appendChild(up); r.appendChild(del); w.appendChild(r); box.appendChild(w);
   }
   const eb = $('editor'); if (eb && eb.children.length) refreshEditorValues();
@@ -1233,7 +1398,7 @@ async function sendImage() {
   if (!upData) return; $('imgSend').disabled = true; $('imgBar').classList.remove('hide'); const bar = $('imgBar').firstChild; bar.style.width = '0';
   try {
     const rd = await request('img s=' + upSlot + '&w=' + upW + '&h=' + upH, e => e.t === 'img' && (e.st === 'ready' || e.st === 'err'), 8000);
-    if (rd.st === 'err') throw new Error('A placa recusou (' + rd.err + ').');
+    if (rd.st === 'err') throw uerr(boardErr(rd.err));
     const chunk = Math.max(16, capChunk(rd.chunk | 0)); let off = 0;
     const done = new Promise((res, rej) => { upWait = { res, rej }; });
     done.catch(() => { });
@@ -1242,16 +1407,16 @@ async function sendImage() {
       pk[0] = off & 255; pk[1] = (off >> 8) & 255; pk[2] = (off >> 16) & 255; pk[3] = (off >>> 24) & 255; pk.set(upData.subarray(off, off + n), 4);
       await T.writeImg(pk); off += n; bar.style.width = Math.round(off * 100 / upData.length) + '%';
     }
-    await Promise.race([done, new Promise((_, rej) => setTimeout(() => rej(new Error('A placa não confirmou a gravação.')), 10000))]);
+    await Promise.race([done, new Promise((_, rej) => setTimeout(() => rej(uerr('A placa não confirmou a gravação. Tente de novo.')), 10000))]);
     slotImg[upSlot] = { w: upW, h: upH, canvas: upCanvas };
     try { localStorage.setItem('tkimg' + upSlot, JSON.stringify({ w: upW, h: upH, u: upCanvas.toDataURL() })); } catch (e) { }
-    toast('Imagem enviada.', 'ok'); $('mdImg').classList.remove('on'); $('slots').dataset.sig = '';
-  } catch (e) { toast(e.message || String(e), 'err'); send('img_abort'); }
+    toast('Imagem enviada.', 'ok'); $('mdImg').classList.remove('on'); $('slots').dataset.sig = ''; setSlotLocal('img', upSlot, [upW, upH]); send('status');
+  } catch (e) { toast(friendly(e), 'err'); send('img_abort'); }
   finally { upWait = null; $('imgSend').disabled = false; }
 }
 function onImgEvent(ev) {
   if (!upWait) return;
-  if (ev.st === 'done') upWait.res(); else if (ev.st === 'err') upWait.rej(new Error('Falha na placa (' + ev.err + ').'));
+  if (ev.st === 'done') upWait.res(); else if (ev.st === 'err') upWait.rej(uerr(boardErr(ev.err)));
 }
 function loadCachedImgs() {
   for (let i = 1; i <= 8; i++) { try { const j = JSON.parse(localStorage.getItem('tkimg' + i) || 'null'); if (!j) continue; const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = j.w; c.height = j.h; c.getContext('2d').drawImage(im, 0, 0); slotImg[i] = { w: j.w, h: j.h, canvas: c }; $('slots').dataset.sig = ''; drawPreviews(); renderSlots(); }; im.src = j.u; } catch (e) { } }
@@ -1264,10 +1429,10 @@ async function pickOta(f) {
   if (!f) { info.textContent = ''; return; }
   if (/merged|bootloader|partitions/i.test(f.name)) { info.textContent = 'Este arquivo não serve: use o “.ino.bin” simples (só o aplicativo).'; return; }
   const buf = new Uint8Array(await f.arrayBuffer());
-  if (buf.length < 65536 || buf[0] !== 0xE9) { info.textContent = 'Isto não parece um programa de ESP32 (cabeçalho inválido).'; return; }
+  if (buf.length < 65536 || buf[0] !== 0xE9) { info.textContent = 'Este arquivo não parece ser um programa para esta placa. Use o “.ino.bin” gerado pela Arduino IDE.'; return; }
   const max = S.cfg && S.cfg.otamax;
   if (S.cfg && !S.cfg.ota) { info.textContent = 'O firmware atual da placa não tem OTA: grave por cabo uma vez.'; return; }
-  if (max && buf.length > max) { info.textContent = 'O arquivo (' + buf.length + ' bytes) não cabe no espaço de ' + max + ' bytes. Confira o esquema de partição.'; return; }
+  if (max && buf.length > max) { info.textContent = 'Este arquivo é grande demais para a atualização da placa.'; return; }
   otaHash = toHex(await sha256(buf)); otaBin = buf;
   info.textContent = f.name + ' · ' + (buf.length / 1024).toFixed(0) + ' KB · SHA-256 ' + otaHash.slice(0, 16) + '…'; $('btnOta').disabled = false;
 }
@@ -1279,28 +1444,28 @@ async function sendOta() {
   const fin = new Promise((res, rej) => { run.done = res; run.err = rej; }); fin.catch(() => { });
   try {
     const n = await request('nonce', e => e.t === 'nonce' || e.t === 'locked');
-    if (n.t === 'locked') throw new Error('Aguarde ' + n.wait + ' s.');
+    if (n.t === 'locked') throw uerr('Aguarde ' + n.wait + ' s.');
     const r = await hmacHex(S.K, 'ota|' + n.nonce + '|' + otaBin.length + '|' + otaHash);
     const rd = await request('ota s=' + otaBin.length + '&h=' + otaHash + '&r=' + r, e => e.t === 'ota' && (e.st === 'ready' || e.st === 'err'), 15000);
-    if (rd.st === 'err') throw new Error(otaErrText(rd.err));
+    if (rd.st === 'err') throw uerr(otaErrText(rd.err));
     const chunk = Math.max(16, capChunk(rd.chunk | 0)), win = rd.win || 16384; let off = 0;
     while (off < otaBin.length) {
-      while (off - run.acked > win) await new Promise((res, rej) => { run.wake = res; run.err = rej; setTimeout(() => rej(new Error('A placa parou de responder.')), 15000); });
+      while (off - run.acked > win) await new Promise((res, rej) => { run.wake = res; run.err = rej; setTimeout(() => rej(uerr('A placa parou de responder. Tente de novo, com ela mais perto.')), 15000); });
       const m = Math.min(chunk, otaBin.length - off), pk = new Uint8Array(4 + m);
       pk[0] = off & 255; pk[1] = (off >> 8) & 255; pk[2] = (off >> 16) & 255; pk[3] = (off >>> 24) & 255; pk.set(otaBin.subarray(off, off + m), 4);
       await T.writeOta(pk); off += m; fill.style.width = Math.round(off * 100 / otaBin.length) + '%';
     }
-    await Promise.race([fin, new Promise((_, rej) => setTimeout(() => rej(new Error('A placa não confirmou o fim da gravação.')), 30000))]);
+    await Promise.race([fin, new Promise((_, rej) => setTimeout(() => rej(uerr('A placa não confirmou o fim da gravação. Tente de novo.')), 30000))]);
     toast('Firmware enviado e conferido. A placa está reiniciando…', 'ok');
-  } catch (e) { toast(e.message || String(e), 'err'); send('ota_abort'); }
+  } catch (e) { toast(friendly(e), 'err'); send('ota_abort'); }
   finally { otaRun = null; bar.classList.add('hide'); $('btnOta').disabled = !otaBin; }
 }
-const otaErrText = c => ({ busy: 'A placa está ocupada.', locked: 'Muitas tentativas; aguarde.', nonce: 'O desafio expirou, tente de novo.', creds: 'A placa recusou a autorização.', params: 'Parâmetros inválidos.', size: 'O arquivo não cabe no espaço de atualização.', mem: 'Pouca memória na placa.', begin: 'A placa não conseguiu preparar a gravação (esquema de partição sem OTA?).', order: 'Pacotes fora de ordem.', overrun: 'Estouro do buffer da placa.', timeout: 'Tempo esgotado.', write: 'Erro ao gravar na flash.', hash: 'O arquivo chegou corrompido (SHA-256 diferente). Nada foi alterado.', end: 'A placa recusou o arquivo (não é um programa válido).' }[c] || ('erro ' + c));
+const otaErrText = c => boardErr(c);
 function onOtaEvent(ev) {
   if (!otaRun) return;
   if (ev.st === 'ack') { otaRun.acked = ev.off; if (otaRun.wake) { const w = otaRun.wake; otaRun.wake = null; w(); } }
   else if (ev.st === 'done') otaRun.done();
-  else if (ev.st === 'err') otaRun.err(new Error(otaErrText(ev.err)));
+  else if (ev.st === 'err') otaRun.err(uerr(otaErrText(ev.err)));
 }
 
 /* ===================== Animações (GIF / vídeo) ===================== */
@@ -1320,7 +1485,7 @@ function renderVSlots() {
     const r = document.createElement('div'); r.className = 'row'; r.style.gap = '6px';
     const up = document.createElement('button'); up.className = 'btn sm'; up.textContent = 'Enviar'; up.onclick = () => openVidModal(i);
     const del = document.createElement('button'); del.className = 'btn sm dng'; del.textContent = 'Apagar'; del.disabled = !v[0];
-    del.onclick = () => { send('viddel s=' + i); try { localStorage.removeItem('tkvid' + i); } catch (e) { } delete vidThumb[i]; };
+    del.onclick = () => { send('viddel s=' + i); try { localStorage.removeItem('tkvid' + i); } catch (e) { } delete vidThumb[i]; setSlotLocal('vid', i, [0, 0, 0]); send('status'); };
     r.appendChild(up); r.appendChild(del); w.appendChild(r); box.appendChild(w);
   }
   $('vidFree').textContent = S.stat && S.stat.fsf != null ? 'Espaço livre na memória da placa: ' + (S.stat.fsf / 1048576).toFixed(1) + ' MB' : '';
@@ -1334,11 +1499,11 @@ function openVidModal(slot) {
 async function mediaToFrames(file, opt, budget, onProg) {
   const cv = document.createElement('canvas'); cv.width = cv.height = 240; const c = cv.getContext('2d');
   const drawFit = (src, sw, sh) => { c.fillStyle = '#000'; c.fillRect(0, 0, 240, 240); const k = opt.fit === 'cover' ? Math.max(240 / sw, 240 / sh) : Math.min(240 / sw, 240 / sh); const dw = sw * k, dh = sh * k; c.drawImage(src, (240 - dw) / 2, (240 - dh) / 2, dw, dh); };
-  const toJpeg = async () => { let q = opt.q; for (; ;) { const b = await new Promise(r => cv.toBlob(r, 'image/jpeg', q)); if (!b) throw new Error('Falha ao codificar JPEG.'); if (b.size <= VID_MAX_FRAME || q <= 0.31) { if (b.size > VID_MAX_FRAME) throw new Error('Um quadro ficou grande demais mesmo na qualidade mínima.'); return new Uint8Array(await b.arrayBuffer()); } q -= 0.1; } };
+  const toJpeg = async () => { let q = opt.q; for (; ;) { const b = await new Promise(r => cv.toBlob(r, 'image/jpeg', q)); if (!b) throw uerr('Não foi possível preparar os quadros da animação. Tente outro arquivo.'); if (b.size <= VID_MAX_FRAME || q <= 0.31) { if (b.size > VID_MAX_FRAME) throw new Error('Um quadro ficou grande demais mesmo na qualidade mínima.'); return new Uint8Array(await b.arrayBuffer()); } q -= 0.1; } };
   const frames = []; let total = 8, cut = false; const step = 1 / opt.fps;
   const push = async () => { const j = await toJpeg(); if (total + 4 + j.length > budget || frames.length >= 65535) { cut = true; return false; } frames.push(j); total += 4 + j.length; return true; };
   if (file.type.startsWith('image/')) {
-    if (!('ImageDecoder' in window)) throw new Error('Este navegador não consegue ler GIF animado: use o Chrome ou o Edge.');
+    if (!('ImageDecoder' in window)) throw uerr('Este navegador não consegue ler GIF animado. Use o Chrome ou o Edge no computador.');
     const dec = new ImageDecoder({ data: await file.arrayBuffer(), type: file.type || 'image/gif' });
     await dec.tracks.ready; const n = dec.tracks.selectedTrack.frameCount; let t0 = 0, nextOut = 0;
     for (let i = 0; i < n && nextOut < opt.maxSec && !cut; i++) {
@@ -1351,8 +1516,8 @@ async function mediaToFrames(file, opt, budget, onProg) {
   } else {
     const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; const url = URL.createObjectURL(file); v.src = url;
     try {
-      await new Promise((res, rej) => { v.onloadedmetadata = res; v.onerror = () => rej(new Error('Não consegui abrir este vídeo.')); });
-      if (!isFinite(v.duration) || !v.videoWidth) throw new Error('Não consegui ler a duração/tamanho do vídeo.');
+      await new Promise((res, rej) => { v.onloadedmetadata = res; v.onerror = () => rej(uerr('Não foi possível abrir este vídeo. Tente outro arquivo (MP4 ou WebM).')); });
+      if (!isFinite(v.duration) || !v.videoWidth) throw uerr('Não foi possível ler este vídeo. Tente outro arquivo (MP4 ou WebM).');
       const dur = Math.min(v.duration, opt.maxSec);
       for (let t = 0; t < dur - 1e-6 && !cut; t += step) {
         v.currentTime = Math.max(t, 0.0001); await new Promise(r => { v.onseeked = r; });
@@ -1377,16 +1542,16 @@ async function convertVid() {
   const bar = $('vidBar'), fill = bar.firstChild; bar.classList.remove('hide'); fill.style.width = '0'; $('vidStep').textContent = 'Convertendo…'; $('vidConv').disabled = true;
   try {
     const r = await mediaToFrames(f, opt, free > 0 ? free : 0, x => { fill.style.width = Math.round(x * 100) + '%'; });
-    if (!r.frames.length) throw new Error('Não coube nenhum quadro no espaço livre da placa.');
+    if (!r.frames.length) throw uerr('A animação é grande demais para a placa. Use um arquivo mais curto ou de menor resolução.');
     vidBytes = buildTkv(r.frames, opt.fps);
     const bm = await createImageBitmap(new Blob([r.frames[0]], { type: 'image/jpeg' })); const pc = $('vidPrev').getContext('2d'); pc.clearRect(0, 0, 240, 240); pc.drawImage(bm, 0, 0);
     vidMeta = { frames: r.frames.length, fps: opt.fps, thumb: $('vidPrev').toDataURL('image/jpeg', 0.6) };
     $('vidInfo').textContent = r.frames.length + ' quadros · ' + (r.frames.length / opt.fps).toFixed(1) + ' s · ' + (vidBytes.length / 1048576).toFixed(2) + ' MB' + (r.cut ? ' (cortada para caber no espaço livre)' : '');
     $('vidStep').textContent = 'Pronto para enviar.'; $('vidSend').disabled = false;
-  } catch (e) { $('vidStep').textContent = ''; toast(e.message || String(e), 'err'); }
+  } catch (e) { $('vidStep').textContent = ''; toast(friendly(e), 'err'); }
   finally { vidBusy = false; $('vidConv').disabled = false; bar.classList.add('hide'); }
 }
-const vidErrText = c => ({ fs: 'A memória de arquivos da placa não está disponível.', busy: 'A placa está ocupada.', params: 'Parâmetros inválidos.', space: 'Sem espaço na memória da placa.', mem: 'Pouca memória na placa.', order: 'Pacotes fora de ordem.', overrun: 'Estouro do buffer da placa.', timeout: 'Tempo esgotado.', write: 'Erro ao gravar na flash.', format: 'A placa recusou o arquivo (formato inválido).' }[c] || ('erro ' + c));
+const vidErrText = c => boardErr(c);
 async function sendVid() {
   if (!vidBytes || vidRun) return;
   if (!T || !T.writeVid) return toast('Este firmware não tem animações: atualize o firmware.', 'err');
@@ -1395,25 +1560,25 @@ async function sendVid() {
   const fin = new Promise((res, rej) => { run.done = res; run.err = rej; }); fin.catch(() => { });
   try {
     const rd = await request('vid s=' + vidSlot + '&n=' + vidBytes.length + '&f=' + vidMeta.frames + '&r=' + vidMeta.fps, e => e.t === 'vid' && (e.st === 'ready' || e.st === 'err'), 10000);
-    if (rd.st === 'err') throw new Error(vidErrText(rd.err));
+    if (rd.st === 'err') throw uerr(vidErrText(rd.err));
     const chunk = Math.max(16, capChunk(rd.chunk | 0)), win = rd.win || 16384; let off = 0;
     while (off < vidBytes.length) {
-      while (off - run.acked > win) await new Promise((res, rej) => { run.wake = res; run.err = rej; setTimeout(() => rej(new Error('A placa parou de responder.')), 15000); });
+      while (off - run.acked > win) await new Promise((res, rej) => { run.wake = res; run.err = rej; setTimeout(() => rej(uerr('A placa parou de responder. Tente de novo, com ela mais perto.')), 15000); });
       const m = Math.min(chunk, vidBytes.length - off), pk = new Uint8Array(4 + m);
       pk[0] = off & 255; pk[1] = (off >> 8) & 255; pk[2] = (off >> 16) & 255; pk[3] = (off >>> 24) & 255; pk.set(vidBytes.subarray(off, off + m), 4);
       await T.writeVid(pk); off += m; fill.style.width = Math.round(off * 100 / vidBytes.length) + '%';
     }
-    await Promise.race([fin, new Promise((_, rej) => setTimeout(() => rej(new Error('A placa não confirmou a gravação.')), 30000))]);
+    await Promise.race([fin, new Promise((_, rej) => setTimeout(() => rej(uerr('A placa não confirmou a gravação. Tente de novo.')), 30000))]);
     const im = new Image(); im.src = vidMeta.thumb; vidThumb[vidSlot] = im; try { localStorage.setItem('tkvid' + vidSlot, vidMeta.thumb); } catch (e) { }
-    toast('Animação enviada.', 'ok'); $('mdVid').classList.remove('on'); $('vslots').dataset.sig = ''; drawPreviews();
-  } catch (e) { toast(e.message || String(e), 'err'); send('vid_abort'); }
+    toast('Animação enviada.', 'ok'); $('mdVid').classList.remove('on'); $('vslots').dataset.sig = ''; setSlotLocal('vid', vidSlot, [vidMeta.frames, vidMeta.fps, vidBytes.length]); send('status');
+  } catch (e) { toast(friendly(e), 'err'); send('vid_abort'); }
   finally { vidRun = null; bar.classList.add('hide'); $('vidStep').textContent = ''; $('vidConv').disabled = false; $('vidSend').disabled = !vidBytes; }
 }
 function onVidEvent(ev) {
   if (!vidRun) return;
   if (ev.st === 'ack') { vidRun.acked = ev.off; if (vidRun.wake) { const w = vidRun.wake; vidRun.wake = null; w(); } }
   else if (ev.st === 'done') vidRun.done();
-  else if (ev.st === 'err') vidRun.err(new Error(vidErrText(ev.err)));
+  else if (ev.st === 'err') vidRun.err(uerr(vidErrText(ev.err)));
 }
 function loadCachedVids() { for (let i = 1; i <= 8; i++) { try { const u = localStorage.getItem('tkvid' + i); if (u) { const im = new Image(); im.onload = () => { $('vslots').dataset.sig = ''; renderVSlots(); drawPreviews(); }; im.src = u; vidThumb[i] = im; } } catch (e) { } } }
 
@@ -1423,7 +1588,7 @@ function bind() {
   $('btnOut').onclick = btClose; $('btnLogin').onclick = doLogin;
   $('lgPass').onkeydown = e => { if (e.key === 'Enter') doLogin(); };
   $('btnLogout').onclick = doLogout;
-  $('tabs').querySelectorAll('button').forEach(b => b.onclick = () => { $('tabs').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.id === 'tab-' + b.dataset.t)); window.scrollTo({ top: 0 }); });
+  $('tabs').querySelectorAll('button').forEach(b => b.onclick = () => { $('tabs').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.id === 'tab-' + b.dataset.t)); try { b.scrollIntoView({ block: 'nearest', inline: 'center' }); } catch (e) { } window.scrollTo({ top: 0 }); });
   $('segMode').onclick = e => { const b = e.target.closest('button'); if (!b) return; S.mode = +b.dataset.m; if (S.cfg) S.cfg.mode = S.mode; setCfg('mode', S.mode); if (S.mode === 0) S.sel = 0; renderCfg(); };
   $('segDisp').onclick = e => { const b = e.target.closest('button'); if (b) selectDisp(+b.dataset.d); };
   const copy = (a, b) => { const src = S.disp[a], keys = Object.keys(DEF_DISP); for (const k of keys) if (src[k] !== undefined) { S.disp[b][k] = src[k]; pending[b][k] = src[k]; } flush(); renderEditor(); drawPreviews(); toast('Copiado da tela ' + (a + 1) + ' para a tela ' + (b + 1) + '.', 'ok'); };
@@ -1468,8 +1633,8 @@ function bind() {
       if (n.t === 'locked') return toast('Aguarde ' + n.wait + ' s.', 'err');
       const pk = await passwdPacket(S.K, n.nonce, nu, np);
       const r = await request('passwd ' + pk.cmd, e => e.t === 'passwd');
-      if (r.ok) { S.K = pk.key; S.user = nu; S.salt = pk.salt; try { localStorage.removeItem(LSK); } catch (e) { } toast('Senha trocada. Os outros aparelhos conectados precisarão entrar de novo.', 'ok'); ['pwOld', 'pwNew', 'pwNew2'].forEach(i => $(i).value = ''); } else toast('A placa recusou (' + r.err + ').', 'err');
-    } catch (e) { toast(e.message || String(e), 'err'); }
+      if (r.ok) { S.K = pk.key; S.user = nu; S.salt = pk.salt; try { localStorage.removeItem(LSK); } catch (e) { } toast('Senha trocada. Os outros aparelhos conectados precisarão entrar de novo.', 'ok'); ['pwOld', 'pwNew', 'pwNew2'].forEach(i => $(i).value = ''); } else toast(boardErr(r.err) + (r.wait ? ' Aguarde ' + r.wait + ' s.' : ''), 'err');
+    } catch (e) { toast(friendly(e), 'err'); }
   };
   // imagens
   $('imgCancel').onclick = () => { $('mdImg').classList.remove('on'); };
@@ -1489,10 +1654,12 @@ function startDemo() {
   const disp = [Object.assign({}, DEF_DISP), Object.assign({}, DEF_DISP)];
   let vidM = null, otaM = null, val = 1284560, ims = [[0, 0], [0, 0], [0, 0], [0, 0]], up = null, wifi = null, authed = false;
   const vds = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
-  const stat = () => ({ vd: vds, fsf: 9000000, t: 'stat', w: 3, ip: '192.168.0.42', rssi: -58, val, have: 1, ago: 12, err: 0, http: 200, ok: 7, fail: 0, heap: 180000, psram: 7000000, up: 4000, im: ims });
+  const over = {};   // permite simular situações (erros) no modo demonstração
+  const stat = () => Object.assign({ vd: vds, fsf: 9000000, t: 'stat', w: 3, ip: '192.168.0.42', rssi: -58, val, have: 1, ago: 12, err: 0, http: 200, ok: 7, fail: 0, heap: 180000, psram: 7000000, up: 4000, im: ims }, over);
   const led = { t: 'led', en: 1, n: 30, max: 200, pin: 4, ord: 0, bri: 60, fx: 2, sp: 5, rev: 0, cel: 1, c1: 'fe2c55', c2: '000000', gl: 10000, ms: 1000, pins: [4, 5, 13, 16, 17, 18, 19, 21, 22, 23, 25, 32, 33] };
+  const dia = { t: 'dia', v: 48250, s0: 0, s1: 0, alt: 6, ic: 1, uc: 0, cel: 1, gl: 100000, ms: 1000, col: '5ee7ff', lb: strHex('diamantes') };
   const em = o => setTimeout(() => onRx('\n' + JSON.stringify(o) + '\n'), 30);
-  window.__demo = { dev, disp, cfg, led, get wifi() { return wifi; }, get ims() { return ims; } };
+  window.__demo = { dev, disp, cfg, led, dia, over, push() { em(cfg); em(stat()); }, get wifi() { return wifi; }, get ims() { return ims; } };
   let tick = setInterval(() => { if (authed) { val += Math.floor(Math.random() * 4); em(stat()); } }, 4000);
   T = {
     write: async line => {
@@ -1501,13 +1668,14 @@ function startDemo() {
       if (verb === 'auth') {
         if (!dev.K) dev.K = await deriveKey(dev.salt, 'admin', 'mudar123');
         const ok = args.u === dev.user && args.r === await hmacHex(dev.K, 'auth|' + dev.nonce); dev.nonce = '';
-        if (ok) { authed = true; em({ t: 'auth', ok: 1 }); em(cfg); em(led); em(Object.assign({ t: 'disp', d: 0 }, { v: disp[0] })); em({ t: 'disp', d: 1, v: disp[1] }); em(stat()); } else em({ t: 'auth', ok: 0, wait: 0 });
+        if (ok) { authed = true; em({ t: 'auth', ok: 1 }); em(cfg); em(led); em(dia); em(Object.assign({ t: 'disp', d: 0 }, { v: disp[0] })); em({ t: 'disp', d: 1, v: disp[1] }); em(stat()); } else em({ t: 'auth', ok: 0, wait: 0 });
         return;
       }
       if (!authed) return;
       if (verb === 'cfg') { for (const k in args) { const v = args[k]; if (['u', 'url', 'key'].includes(k)) cfg[k] = v; else if (k === 'man') cfg.man = +v; else cfg[k] = +v; } em(cfg); }
       else if (verb === 'disp') { const d = +args.d; for (const k in args) if (k !== 'd') { const it = ALLKEYS.find(x => x.k === k); disp[d][k] = (it && (it.type === 'color' || it.type === 'text')) ? args[k] : +args[k]; } }
       else if (verb === 'led') { for (const k in args) { const v = (k === 'c1' || k === 'c2') ? args[k] : +args[k]; led[k === 'sp' ? 'sp' : k === 'ord' ? 'ord' : k] = v; } em(Object.assign({}, led)); }
+      else if (verb === 'dia') { for (const k in args) dia[k] = (k === 'col' || k === 'lb') ? args[k] : +args[k]; em(Object.assign({}, dia)); }
       else if (verb === 'ledtest') { em({ t: 'ledtest', ok: 1 }); }
       else if (verb === 'resetd') { disp[+args.d] = Object.assign({}, DEF_DISP); em({ t: 'disp', d: +args.d, v: disp[+args.d] }); }
       else if (verb === 'scan') { setTimeout(() => em({ t: 'scan', l: [[strHex('MinhaRede'), -52, 1], [strHex('Vizinho_2G'), -71, 1], [strHex('Cafe Livre'), -80, 0]] }), 900); }
@@ -1570,7 +1738,7 @@ document.querySelectorAll('input[type=password]').forEach(inp => {    // botão 
   b.onclick = () => { const show = inp.type === 'password'; inp.type = show ? 'text' : 'password'; b.textContent = show ? 'Ocultar' : 'Mostrar'; inp.focus(); };
   w.appendChild(b);
 });
-bind(); bindLed(); buildPreviews(); loadCachedImgs(); loadCachedVids();
+bind(); bindLed(); bindDia(); buildPreviews(); loadCachedImgs(); loadCachedVids();
 try { if (localStorage.getItem(LSK)) $('remHint').classList.remove('hide'); } catch (e) { }
 if (!window.isSecureContext && !DEMO) { $('noBle').textContent = 'Abra esta página por HTTPS (por exemplo, no GitHub Pages): sem isso o navegador bloqueia o Bluetooth e a criptografia.'; $('noBle').classList.remove('hide'); }
 if (DEMO) { setPill('Demonstração', 'busy'); startDemo(); } else autoReconnect();
@@ -1591,7 +1759,12 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
     }
     window.pageError = (e && e.name ? e.name + ': ' : '') + (e && e.message ? e.message : String(e)) + where;
     if (window.console) console.log('Erro ao iniciar a página:', window.pageError, e && e.stack);
-    earlyShow('Erro ao iniciar a página: ' + window.pageError + '. Toque em Conectar de novo depois de atualizar; se continuar, envie esta mensagem ao autor.');
+    earlyShow('Não foi possível abrir a página neste navegador. Feche o navegador, abra o link de novo e, se continuar, atualize a página ou use uma versão mais recente do Chrome ou do Bluefy.');
+    try {                                      // o detalhe técnico fica recolhido, só para quem for pedir ajuda
+      var box = document.getElementById('noBle'), dt = document.createElement('details'), sm = document.createElement('summary'), pr = document.createElement('div');
+      sm.textContent = 'Detalhes técnicos'; sm.style.cssText = 'margin-top:8px;cursor:pointer;opacity:.8'; pr.textContent = window.pageError; pr.style.cssText = 'margin-top:6px;font-size:.8em;opacity:.8;word-break:break-word';
+      dt.appendChild(sm); dt.appendChild(pr); box.appendChild(dt);
+    } catch (x) { }
   }
 })();
 </script>
