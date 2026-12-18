@@ -33,6 +33,11 @@ O firmware é **um único arquivo `.ino`**; a página de controle é um único `
 - Biblioteca de 4 imagens (convertidas para RGB565 no navegador; magenta = transparente).
 - **Animações (GIF e vídeo curto)** como fundo, em loop, com o número e os textos por cima: a página converte o arquivo em quadros JPEG 240×240 (até 4 animações, 12 a 20 quadros por segundo). Cada display pode ter a sua no modo "diferentes".
 
+**Fita de LEDs endereçável (opcional)**
+- Suporte a fita WS2812B/NeoPixel no pad **P24** (supostamente o GPIO4; o pino é configurável), com quantidade de LEDs (até 200), ordem das cores e brilho máximo ajustáveis pela página (aba *LEDs*).
+- Efeitos: **TikTok** (ciano e rosa fluindo), **barra de meta de seguidores**, arco-íris, cometa, respiração, cintilar, cor fixa. Velocidade, cores, sentido e meta configuráveis, com prévia animada na página.
+- **Comemoração:** quando o número de seguidores sobe, a fita solta faíscas ciano, rosa e brancas; ao passar de um marco (por padrão, a cada 1000 seguidores), a festa é maior e mais longa. Botões de teste na página.
+
 **Manutenção**
 - **Atualização do firmware pelo ar (OTA) por Bluetooth**, com conferência de SHA-256 antes de ativar.
 - Campos de senha com botão **Mostrar/Ocultar**; modo de energia do Wi-Fi ajustável (contra oscilação de brilho).
@@ -63,6 +68,20 @@ Placa `LL-CARDIS-M V1.1` com ESP32-D0WD-V3 (16 MB de flash, 8 MB de PSRAM) e dis
 | RST | 2 |
 | CS (display 1) | 27 |
 | CS (display 2) | configurável (padrão 13) |
+
+### Fita de LEDs (pad P24)
+
+| Fita | Placa / fonte |
+|---|---|
+| DIN (dados) | pad **P24** (supostamente o GPIO4, confirme com o multímetro; ou outro GPIO livre escolhido na página) |
+| GND | GND da placa **e** da fonte de 5 V |
+| 5V | fonte de 5 V **própria** da fita (não use o regulador da placa) |
+
+- Corrente: no pior caso, cada LED puxa cerca de 60 mA (branco total). A página calcula o consumo conforme a quantidade e o brilho; **o brilho padrão é baixo (24%)** de propósito.
+- Coloque um capacitor de 1000 µF na entrada da fita e um resistor de 330 Ω no fio de dados. O sinal de 3,3 V costuma funcionar com fio curto; se houver falhas, use um conversor de nível (74HCT125).
+- A placa já tem alimentação fraca em alguns casos (oscilação de brilho, reinício): a fita **não** deve ser alimentada por ela.
+- Se as cores saírem trocadas, mude a *ordem das cores* na página (a maioria das WS2812B é GRB).
+- O sinal é gerado pelo periférico RMT do ESP32 (sem ocupar o processador), na tarefa `led` do núcleo 0.
 
 ### Ligações (telas independentes)
 
@@ -140,6 +159,8 @@ Pela página: tudo o que está em [Funcionalidades](#funcionalidades). No códig
 | Segundo display igual ao primeiro | O CS ainda está em paralelo (veja [Ligações](#ligações-telas-independentes)). |
 | Fica pedindo login mesmo com "Manter conectado" | O navegador não reabre o Bluetooth sozinho: toque em Conectar e escolha a placa; o login entra sem senha. "Sair" e a troca de senha apagam o login salvo. |
 | O brilho do display oscila ("flicker") depois de conectar ao Wi-Fi | O rádio Wi-Fi puxa corrente em rajadas e a alimentação da placa oscila. Na aba *Dispositivo*, em **Energia do Wi-Fi**, teste *Desligar o Wi-Fi entre as leituras* (o Wi-Fi só liga na hora de buscar o número) e, depois, *Rádio sempre ligado* (corrente constante). Se persistir, o conserto é de hardware: um capacitor de 100–470 µF perto do regulador/ESP32 ou uma fonte melhor. |
+| A placa reinicia sozinha alguns segundos depois de começar uma animação | Abra o monitor serial (115200, fios DTR/RTS removidos) e leia a linha "Ultimo reinicio" depois da queda: *brownout* = alimentação fraca; *panic* = erro de programa (cole o texto que vem junto); *watchdog* = travamento. Enquanto a animação toca, o log escreve a cada 2 s a linha `VID ...` (memória livre, pilha, tempo por quadro). No início do `.ino` há três chaves de teste: `CPU_MHZ` (160 consome menos), `BROWNOUT_DETECTOR` (0 desliga o detector, só para teste) e `LOOP_STACK_BYTES`. |
+| A fita de LEDs não acende ou acende errado | Confira o pino (P24 = GPIO4 é uma suposição), o GND em comum com a fonte de 5 V, a ordem das cores e se *Fita ligada* está marcado. Sem acender nada: o pad pode não ser o GPIO4, escolha outro pino na página. Piscadas ou cores aleatórias: fio de dados longo, falta do resistor de 330 Ω ou necessidade de um conversor de nível. |
 | Esqueci a senha | Defina `RESET_AUTH_ON_BOOT 1`, grave, entre com o login de fábrica, troque a senha e volte para 0. |
 
 **"O TikTok respondeu, mas sem o número" / "bloqueou ou pediu verificação".** O TikTok reconhece clientes que não são navegadores e pode limitar o seu IP. Diminuir o intervalo não ajuda: ele limita pedidos por hora. O monitor serial (115200, com os fios DTR/RTS **removidos**) mostra em cada tentativa o código, os bytes lidos e o início da resposta (linhas `FETCH ...`); cole-as num issue para investigar. A saída estável é a **URL personalizada**: aponte para um serviço seu (ou de terceiros, respeitando os termos dele) que devolva JSON como `{"followerCount":12345}` e informe o nome do campo na página.
@@ -159,7 +180,7 @@ Serviço `7a3c0000-5e1d-4b8a-9c2f-6d4e8b1a30f5`; características:
 | `…0005` | VID | idem, para animações |
 
 - **Login:** `nonce` → `{salt,nonce}`; `K = KDF(salt,user,pass)` (SHA-256 de `salt:user:pass` e 1999× `SHA256(h‖salt)`); `auth u=&r=HMAC(K,"auth|"+nonce)`.
-- **Comandos após o login:** `all`, `cfg`, `disp d=`, `resetd`, `wifi` (cifrado), `wifi_clear`, `scan`, `fetch`, `passwd`, `name`, `img`, `img_abort`, `imgdel`, `ota`, `ota_abort`, `vid`, `vid_abort`, `viddel`, `reboot`, `logout`, `status`.
+- **Comandos após o login:** `all`, `cfg`, `disp d=`, `resetd`, `wifi` (cifrado), `wifi_clear`, `scan`, `led`, `ledtest`, `fetch`, `passwd`, `name`, `img`, `img_abort`, `imgdel`, `ota`, `ota_abort`, `vid`, `vid_abort`, `viddel`, `reboot`, `logout`, `status`.
 - **OTA:** `nonce`, depois `ota s=<bytes>&h=<sha256>&r=HMAC(K,"ota|"+nonce+"|"+s+"|"+h)`; a placa responde `ready` (tamanho do pedaço, janela de 16 KB); a página envia pedaços na característica OTA e espera os `ack` a cada 16 KB; o fim é `done` ou `err`.
 - **Animações:** `vid s=<espaço>&n=<bytes>&f=<quadros>&r=<fps>` → `ready`; pedaços na característica VID com `ack` a cada 16 KB; fim `done` / `err`. Arquivo `.tkv`: `TKV1`, quadros (u16 LE), fps (u8), 0; depois, por quadro, tamanho (u32 LE) + JPEG baseline 240×240.
 - **Status (`stat`):** inclui o último erro (`err`: 1 sem Wi-Fi, 2 sem usuário/URL, 3 rede/TLS, 4 HTTP, 5 sem o número, 6 pouca memória, 7 bloqueio/verificação), o código HTTP, os bytes lidos (`lb`), a origem do número (`ls`) e se ele veio da memória (`ca`).
@@ -185,6 +206,9 @@ README.md, LICENSE
 | Página em Chrome (modo demonstração): login, Wi-Fi cifrado, troca de senha, envio de imagem, telas diferentes | OK |
 | OTA na página (arquivo inválido recusado, envio em pedaços com confirmações, SHA-256 conferido pela placa simulada) | OK |
 | Animações: conversão de GIF e WebM no Chrome, envio em pedaços, arquivo `.tkv` lido pela lógica do player do firmware (compilada no PC): 15 fps, loop, quadros JPEG baseline | OK |
+| Efeitos da fita de LEDs: a mesma conta no firmware (C++, compilada no PC) e na página (JavaScript), comparadas em milhares de pixels | resultados idênticos |
+| Aba *LEDs* da página em modo demonstração (efeitos, ajustes, testes de comemoração) e em celular de 360 px | OK |
+| Fita de LEDs **na placa real** (sinal RMT, pino P24, cores, comemoração) | ainda não verificado |
 | Página em celular de 360 px de largura (sem rolagem horizontal em nenhuma aba) | OK |
 | Envio de animação e OTA **pela placa real** (gravação em arquivo, `Update`, SHA-256) | ainda não verificado separadamente |
 

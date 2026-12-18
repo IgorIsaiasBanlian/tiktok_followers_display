@@ -192,6 +192,7 @@ a{color:var(--acc)}
           <button data-t="telas"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18"/><path d="M8 12h8"/></svg>Aparência</button>
           <button data-t="wifi"><svg viewBox="0 0 24 24"><path d="M2 9a15 15 0 0 1 20 0"/><path d="M5.5 12.5a10 10 0 0 1 13 0"/><path d="M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19.5" r=".8"/></svg>Wi-Fi</button>
           <button data-t="imgs"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg>Imagens</button>
+          <button data-t="leds"><svg viewBox="0 0 24 24"><path d="M9 18h6"/><path d="M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>LEDs</button>
           <button data-t="disp"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Dispositivo</button>
         </nav>
 
@@ -278,6 +279,46 @@ a{color:var(--acc)}
         </div>
 
         <!-- DISPOSITIVO -->
+        <div class="tab" id="tab-leds">
+          <div class="card">
+            <h2>Fita de LEDs</h2>
+            <p class="sub">Fita RGB endereçável (WS2812B / NeoPixel) ligada à placa. Os efeitos reagem aos seguidores.</p>
+            <div class="line"><span>Fita ligada</span><span class="sw"><input type="checkbox" id="swLedEn"><i></i></span></div>
+            <div class="row">
+              <div><label class="f" for="inLedN">Quantidade de LEDs</label><input type="number" id="inLedN" min="1" max="200" inputmode="numeric"></div>
+              <div><label class="f" for="inLedPin">Pino de dados</label><select id="inLedPin"></select></div>
+            </div>
+            <div class="row">
+              <div><label class="f" for="inLedOrd">Ordem das cores</label><select id="inLedOrd"><option value="0">GRB (a maioria das WS2812B)</option><option value="1">RGB</option><option value="2">BRG</option><option value="3">GBR</option><option value="4">RBG</option><option value="5">BGR</option></select></div>
+              <div><label class="f">Brilho máximo <span class="hint" id="ledBriV"></span></label><div class="ctl"><input type="range" id="inLedBri" min="1" max="100" step="1"></div></div>
+            </div>
+            <div class="hint" id="ledPower"></div>
+            <div class="note warn">Se as cores saírem trocadas (vermelho aparece verde, por exemplo), mude a <b>ordem das cores</b>. Alimente a fita com uma <b>fonte de 5 V própria</b>, com o GND ligado ao da placa; não pelo regulador da placa. Um capacitor de 1000 µF na entrada da fita e um resistor de 330 Ω no fio de dados ajudam a protegê-la. O sinal de 3,3 V costuma funcionar com fio curto; se der falha, use um conversor de nível (74HCT125).</div>
+          </div>
+          <div class="card">
+            <h2>Efeito</h2>
+            <canvas id="ledPrev" height="34" style="width:100%;height:34px;border-radius:10px;background:#05060b;display:block"></canvas>
+            <label class="f" for="inLedFx" style="margin-top:12px">Efeito</label>
+            <select id="inLedFx"><option value="2">TikTok: ciano e rosa fluindo</option><option value="6">Barra de meta de seguidores</option><option value="4">Arco-íris</option><option value="5">Cometa</option><option value="3">Respiração</option><option value="7">Cintilar (estrelas)</option><option value="1">Cor fixa</option><option value="0">Apagado</option></select>
+            <div class="hint" id="ledFxDesc"></div>
+            <label class="f">Velocidade <span class="hint" id="ledSpV"></span></label>
+            <div class="ctl"><input type="range" id="inLedSp" min="1" max="10" step="1"></div>
+            <div class="row" id="ledCols">
+              <div><label class="f" for="inLedC1" id="lblC1">Cor 1</label><input type="color" id="inLedC1" style="width:100%;height:42px;padding:2px"></div>
+              <div><label class="f" for="inLedC2" id="lblC2">Cor 2 (fundo)</label><input type="color" id="inLedC2" style="width:100%;height:42px;padding:2px"></div>
+            </div>
+            <div id="ledGoalBox" class="hide"><label class="f" for="inLedGl">Meta de seguidores (a barra enche até aqui)</label><input type="number" id="inLedGl" min="1" inputmode="numeric"></div>
+            <div class="line"><span>Inverter o sentido</span><span class="sw"><input type="checkbox" id="swLedRev"><i></i></span></div>
+          </div>
+          <div class="card">
+            <h2>Comemoração</h2>
+            <p class="sub">Quando o número de seguidores sobe, a fita solta faíscas ciano, rosa e brancas por alguns segundos. Ao passar de um marco, a festa é maior e dura mais.</p>
+            <div class="line"><span>Comemorar novos seguidores</span><span class="sw"><input type="checkbox" id="swLedCel"><i></i></span></div>
+            <label class="f" for="inLedMs">Marco a cada quantos seguidores <span class="hint">(0 = sem festa grande)</span></label>
+            <input type="number" id="inLedMs" min="0" inputmode="numeric">
+            <div class="row" style="margin-top:12px"><button class="btn" id="btnCel0" type="button">Testar festa pequena</button><button class="btn" id="btnCel1" type="button">Testar festa de marco</button></div>
+          </div>
+        </div>
         <div class="tab" id="tab-disp">
           <div class="card">
             <h2>Exibição</h2>
@@ -493,6 +534,7 @@ function handleEvent(ev) {
       if (pending[d]) for (const k in pending[d]) delete v[k];   // não sobrescreve o que ainda está sendo enviado
       Object.assign(S.disp[d], v); renderDispAll(); break;
     }
+    case 'led': if (!Object.keys(ledPend).length) { S.led = ev; renderLed(); } break;
     case 'stat': S.stat = ev; renderStat(); break;
     case 'scan': renderScan(ev.l); break;
     case 'err': if (ev.err === 'auth' && S.authed) { S.authed = false; if (S.K) autoRelogin(); } break;
@@ -760,6 +802,143 @@ function drawPreviews() {
     drawScene(prevCv[i], same ? S.disp[0] : S.disp[i]);
     const w = prevCv[i].parentNode; w.classList.toggle('sel', !same && S.sel === i); w.lastChild.textContent = same ? 'Tela ' + (i + 1) + ' (igual)' : 'Tela ' + (i + 1);
   }
+}
+
+
+/* ===================== Fita de LEDs ===================== */
+// ===== LED_FX_BEGIN =====  (a mesma conta do firmware, em inteiros)
+const fxR = c => (c >>> 16) & 255, fxG = c => (c >>> 8) & 255, fxB = c => c & 255;
+const fxPack = (r, g, b) => ((r << 16) | (g << 8) | b) >>> 0;
+const fxScale = (c, k) => fxPack(Math.floor((fxR(c) * k + 127) / 255), Math.floor((fxG(c) * k + 127) / 255), Math.floor((fxB(c) * k + 127) / 255));
+const fxMix = (a, b, k) => fxPack(Math.floor((fxR(a) * (255 - k) + fxR(b) * k + 127) / 255), Math.floor((fxG(a) * (255 - k) + fxG(b) * k + 127) / 255), Math.floor((fxB(a) * (255 - k) + fxB(b) * k + 127) / 255));
+const fxAdd = (a, b) => fxPack(Math.min(255, fxR(a) + fxR(b)), Math.min(255, fxG(a) + fxG(b)), Math.min(255, fxB(a) + fxB(b)));
+function fxWheel(pos) {
+  pos = pos & 255;
+  if (pos < 85) return fxPack(255 - pos * 3, pos * 3, 0);
+  if (pos < 170) { pos -= 85; return fxPack(0, 255 - pos * 3, pos * 3); }
+  pos -= 170; return fxPack(pos * 3, 0, 255 - pos * 3);
+}
+function fxHash(x) { x = (x ^ (x >>> 16)) >>> 0; x = Math.imul(x, 0x7feb352d) >>> 0; x = (x ^ (x >>> 15)) >>> 0; x = Math.imul(x, 0x846ca68b) >>> 0; return (x ^ (x >>> 16)) >>> 0; }
+const fxTri = u => { u = u & 255; return u < 128 ? u * 2 : (255 - u) * 2; };
+const fxPhase = (t, sp) => Math.floor((t % 3600000) * sp * 256 / 6000);
+const FX_CYAN = 0x25F4EE, FX_PINK = 0xFE2C55;
+function ledFxPixel(p, i, n, t) {
+  const idx = p.rev ? (n - 1 - i) : i, ph = fxPhase(t, p.speed);
+  switch (p.fx) {
+    case 1: return p.c1;
+    case 2: return fxMix(FX_CYAN, FX_PINK, fxTri(idx * 16 + ph));
+    case 3: { let k = fxTri(ph); k = Math.floor(k * k / 255); return fxMix(p.c2, p.c1, k); }
+    case 4: return fxWheel(Math.floor(idx * 256 / n) + ph);
+    case 5: {
+      let L = Math.floor(n / 4); if (L < 3) L = 3;
+      const h = ((ph & 255) * n) >>> 8, d = (h - idx + n) % n;
+      if (d < L) return fxMix(p.c2, p.c1, 255 - Math.floor(d * 255 / L));
+      return p.c2;
+    }
+    case 6: {
+      const goal = p.goal || 1;
+      if (p.val >= goal) return fxMix(p.c1, 0xFFFFFF, Math.floor(fxTri(ph + idx * 6) / 3));
+      const scaled = Math.floor(p.val * n * 256 / goal), full = Math.floor(scaled / 256), frac = scaled % 256;
+      if (idx < full) return fxScale(p.c1, 200 + Math.floor(fxTri(idx * 10 + 256 - (ph & 255)) / 5));
+      if (idx === full) return fxMix(p.c2, p.c1, frac);
+      return p.c2;
+    }
+    case 7: {
+      let k = fxTri(ph + (fxHash(Math.imul(idx, 2654435761) >>> 0) & 255));
+      k = Math.floor(k * k / 255); k = Math.floor(k * k / 255);
+      return fxMix(p.c2, p.c1, k);
+    }
+    default: return 0;
+  }
+}
+const ledCelDur = strong => strong ? 12000 : 4000;
+function ledCelPixel(i, n, tc, strong) {
+  const dur = ledCelDur(strong);
+  if (tc >= dur) return 0;
+  const fade = 255 - Math.floor(tc * 255 / dur);
+  let out = 0;
+  if (strong) out = fxScale(fxWheel(Math.floor(i * 256 / n) + Math.floor(tc * 256 / 1500)), Math.floor(90 * fade / 255));
+  const h = fxHash((Math.imul(i, 7919) + Math.floor(tc / 90)) >>> 0);
+  if ((h & 7) === 0) {
+    const pick = (h >>> 3) % 3, col = pick === 0 ? FX_CYAN : pick === 1 ? FX_PINK : 0xFFFFFF;
+    out = fxAdd(out, fxScale(col, fade));
+  }
+  return out;
+}
+function ledCompose(p, i, n, t, celOn, tc, strong) {
+  let c = ledFxPixel(p, i, n, t);
+  if (celOn && tc < ledCelDur(strong)) c = fxAdd(fxScale(c, 110), ledCelPixel(i, n, tc, strong));
+  return c;
+}
+// ===== LED_FX_END =====
+const LED_FX_INFO = {
+  0: 'A fita fica apagada.', 1: 'Uma cor só, fixa.', 2: 'As cores do TikTok, ciano e rosa, escorrendo pela fita.',
+  3: 'A fita “respira”: acende e apaga suavemente entre a cor 2 (fundo) e a cor 1.', 4: 'Arco-íris em movimento.',
+  5: 'Um cometa com cauda da cor 1 corre pela fita sobre o fundo da cor 2.',
+  6: 'A fita enche conforme os seguidores chegam perto da meta; ao bater a meta, ela brilha inteira.', 7: 'LEDs que cintilam como estrelas.'
+};
+let ledCel = { on: false, t0: 0, strong: false };
+function ledStart(strong) { ledCel = { on: true, t0: performance.now(), strong: !!strong }; }
+const hex6 = c => ('000000' + (c >>> 0).toString(16)).slice(-6);
+function ledUiRefresh() {
+  const L = S.led; if (!L) return;
+  const set = (id, v) => { const e = $(id); if (document.activeElement !== e) e.value = v; };
+  $('swLedEn').checked = !!L.en; set('inLedN', L.n); $('inLedN').max = L.max;
+  const sel = $('inLedPin');
+  if (sel.dataset.n !== String(L.pins.length) || sel.dataset.cs !== String(S.cfg ? S.cfg.cs2 : '') + (S.cfg ? S.cfg.mode : '')) {
+    sel.innerHTML = ''; sel.dataset.n = L.pins.length; sel.dataset.cs = String(S.cfg ? S.cfg.cs2 : '') + (S.cfg ? S.cfg.mode : '');
+    L.pins.forEach(p => { const o = new Option('GPIO' + p + (p === 4 ? ' (provavelmente o pad P24)' : p === 13 ? ' (provavelmente o pad P20)' : ''), p); if (S.cfg && S.cfg.mode === 1 && S.cfg.cs2 === p) { o.disabled = true; o.text += ' — em uso como CS do display 2'; } sel.add(o); });
+  }
+  set('inLedPin', L.pin); set('inLedOrd', L.ord); set('inLedBri', Math.round(L.bri / 2.55)); $('ledBriV').textContent = Math.round(L.bri / 2.55) + '%';
+  set('inLedFx', L.fx); set('inLedSp', L.sp); $('ledSpV').textContent = L.sp; set('inLedC1', '#' + L.c1); set('inLedC2', '#' + L.c2); set('inLedGl', L.gl); set('inLedMs', L.ms);
+  $('swLedRev').checked = !!L.rev; $('swLedCel').checked = !!L.cel;
+  $('ledFxDesc').textContent = LED_FX_INFO[L.fx] || '';
+  const uses = { 0: [0, 0], 1: [1, 0], 2: [0, 0], 3: [1, 1], 4: [0, 0], 5: [1, 1], 6: [1, 1], 7: [1, 1] }[L.fx] || [0, 0];
+  $('ledCols').classList.toggle('hide', !uses[0]); $('inLedC2').parentNode.classList.toggle('hide', !uses[1]);
+  $('lblC1').textContent = L.fx === 6 ? 'Cor da barra' : 'Cor 1'; $('lblC2').textContent = L.fx === 6 ? 'Cor do fundo' : 'Cor 2 (fundo)';
+  $('ledGoalBox').classList.toggle('hide', L.fx !== 6);
+  const amps = L.n * 0.06 * L.bri / 255;
+  $('ledPower').textContent = 'Consumo no pior caso (tudo branco no brilho escolhido): ' + amps.toFixed(2).replace('.', ',') + ' A em 5 V. Escolha uma fonte com folga (pelo menos ' + Math.max(1, Math.ceil(amps * 1.3)) + ' A).';
+}
+function renderLed() { ledUiRefresh(); }
+function ledPreviewFrame() {
+  requestAnimationFrame(ledPreviewFrame);
+  const cv = $('ledPrev'); if (!cv || !S.led || !$('tab-leds').classList.contains('on')) return;
+  const L = S.led, w = cv.clientWidth || 300;
+  if (cv.width !== w * 2) cv.width = w * 2;
+  const g = cv.getContext('2d'), W = cv.width, H = cv.height;
+  g.clearRect(0, 0, W, H);
+  const n = Math.min(L.n, 120), now = performance.now();
+  const val = S.cfg && S.cfg.src === 2 ? S.cfg.man : (S.stat ? S.stat.val : 0);
+  const p = { fx: L.en ? L.fx : 0, speed: L.sp, rev: L.rev, c1: parseInt(L.c1, 16), c2: parseInt(L.c2, 16), val, goal: L.gl };
+  let celOn = ledCel.on, tc = now - ledCel.t0; if (celOn && tc >= ledCelDur(ledCel.strong)) { ledCel.on = false; celOn = false; }
+  const sz = Math.min(H * 0.8, W / n * 0.8), step = W / n;
+  for (let i = 0; i < n; i++) {
+    const c = ledCompose(p, i, n, Math.floor(now), celOn, Math.floor(tc), ledCel.strong), k = (L.bri / 255) * 0.85 + 0.15;
+    g.fillStyle = 'rgb(' + Math.round(fxR(c) * k) + ',' + Math.round(fxG(c) * k) + ',' + Math.round(fxB(c) * k) + ')';
+    g.beginPath(); g.arc(step * (i + 0.5), H / 2, sz / 2, 0, 6.2832); g.fill();
+  }
+}
+function setLed(k, v) { S.led[k] = (k === 'c1' || k === 'c2') ? String(v) : +v; ledUiRefresh(); ledPend[k] = v; clearTimeout(ledTimer); ledTimer = setTimeout(ledFlush, 200); }
+const ledPend = {}; let ledTimer = null;
+function ledFlush() { const ks = Object.keys(ledPend); if (!ks.length) return; send('led ' + ks.map(k => k + '=' + ledPend[k]).join('&')); for (const k of ks) delete ledPend[k]; }
+function bindLed() {
+  $('swLedEn').onchange = e => setLed('en', e.target.checked ? 1 : 0);
+  $('inLedN').onchange = e => { const n = Math.max(1, Math.min(S.led.max, +e.target.value || 1)); e.target.value = n; setLed('n', n); };
+  $('inLedPin').onchange = e => setLed('pin', e.target.value);
+  $('inLedOrd').onchange = e => setLed('ord', e.target.value);
+  $('inLedBri').oninput = e => setLed('bri', Math.max(1, Math.round(+e.target.value * 2.55)));
+  $('inLedFx').onchange = e => setLed('fx', e.target.value);
+  $('inLedSp').oninput = e => setLed('sp', e.target.value);
+  $('inLedC1').oninput = e => setLed('c1', e.target.value.slice(1));
+  $('inLedC2').oninput = e => setLed('c2', e.target.value.slice(1));
+  $('inLedGl').onchange = e => setLed('gl', Math.max(1, +e.target.value || 1));
+  $('inLedMs').onchange = e => setLed('ms', Math.max(0, +e.target.value || 0));
+  $('swLedRev').onchange = e => setLed('rev', e.target.checked ? 1 : 0);
+  $('swLedCel').onchange = e => setLed('cel', e.target.checked ? 1 : 0);
+  $('btnCel0').onclick = () => { ledFlush(); ledStart(false); send('ledtest m=0'); };
+  $('btnCel1').onclick = () => { ledFlush(); ledStart(true); send('ledtest m=1'); };
+  ledPreviewFrame();
 }
 
 /* ===================== Interface: perfil / dispositivo ===================== */
@@ -1216,8 +1395,9 @@ function startDemo() {
   let vidM = null, otaM = null, val = 1284560, ims = [[0, 0], [0, 0], [0, 0], [0, 0]], up = null, wifi = null, authed = false;
   const vds = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
   const stat = () => ({ vd: vds, fsf: 9000000, t: 'stat', w: 3, ip: '192.168.0.42', rssi: -58, val, have: 1, ago: 12, err: 0, http: 200, ok: 7, fail: 0, heap: 180000, psram: 7000000, up: 4000, im: ims });
+  const led = { t: 'led', en: 1, n: 30, max: 200, pin: 4, ord: 0, bri: 60, fx: 2, sp: 5, rev: 0, cel: 1, c1: 'fe2c55', c2: '000000', gl: 10000, ms: 1000, pins: [4, 5, 13, 16, 17, 18, 19, 21, 22, 23, 25, 32, 33] };
   const em = o => setTimeout(() => onRx('\n' + JSON.stringify(o) + '\n'), 30);
-  window.__demo = { dev, disp, cfg, get wifi() { return wifi; }, get ims() { return ims; } };
+  window.__demo = { dev, disp, cfg, led, get wifi() { return wifi; }, get ims() { return ims; } };
   let tick = setInterval(() => { if (authed) { val += Math.floor(Math.random() * 4); em(stat()); } }, 4000);
   T = {
     write: async line => {
@@ -1226,12 +1406,14 @@ function startDemo() {
       if (verb === 'auth') {
         if (!dev.K) dev.K = await deriveKey(dev.salt, 'admin', 'mudar123');
         const ok = args.u === dev.user && args.r === await hmacHex(dev.K, 'auth|' + dev.nonce); dev.nonce = '';
-        if (ok) { authed = true; em({ t: 'auth', ok: 1 }); em(cfg); em(Object.assign({ t: 'disp', d: 0 }, { v: disp[0] })); em({ t: 'disp', d: 1, v: disp[1] }); em(stat()); } else em({ t: 'auth', ok: 0, wait: 0 });
+        if (ok) { authed = true; em({ t: 'auth', ok: 1 }); em(cfg); em(led); em(Object.assign({ t: 'disp', d: 0 }, { v: disp[0] })); em({ t: 'disp', d: 1, v: disp[1] }); em(stat()); } else em({ t: 'auth', ok: 0, wait: 0 });
         return;
       }
       if (!authed) return;
       if (verb === 'cfg') { for (const k in args) { const v = args[k]; if (['u', 'url', 'key'].includes(k)) cfg[k] = v; else if (k === 'man') cfg.man = +v; else cfg[k] = +v; } em(cfg); }
       else if (verb === 'disp') { const d = +args.d; for (const k in args) if (k !== 'd') { const it = ALLKEYS.find(x => x.k === k); disp[d][k] = (it && (it.type === 'color' || it.type === 'text')) ? args[k] : +args[k]; } }
+      else if (verb === 'led') { for (const k in args) { const v = (k === 'c1' || k === 'c2') ? args[k] : +args[k]; led[k === 'sp' ? 'sp' : k === 'ord' ? 'ord' : k] = v; } em(Object.assign({}, led)); }
+      else if (verb === 'ledtest') { em({ t: 'ledtest', ok: 1 }); }
       else if (verb === 'resetd') { disp[+args.d] = Object.assign({}, DEF_DISP); em({ t: 'disp', d: +args.d, v: disp[+args.d] }); }
       else if (verb === 'scan') { setTimeout(() => em({ t: 'scan', l: [[strHex('MinhaRede'), -52, 1], [strHex('Vizinho_2G'), -71, 1], [strHex('Cafe Livre'), -80, 0]] }), 900); }
       else if (verb === 'fetch') { val += 3; em(stat()); }
@@ -1293,7 +1475,7 @@ document.querySelectorAll('input[type=password]').forEach(inp => {    // botão 
   b.onclick = () => { const show = inp.type === 'password'; inp.type = show ? 'text' : 'password'; b.textContent = show ? 'Ocultar' : 'Mostrar'; inp.focus(); };
   w.appendChild(b);
 });
-bind(); buildPreviews(); loadCachedImgs(); loadCachedVids();
+bind(); bindLed(); buildPreviews(); loadCachedImgs(); loadCachedVids();
 try { if (localStorage.getItem(LSK)) $('remHint').classList.remove('hide'); } catch (e) { }
 if (!window.isSecureContext && !DEMO) { $('noBle').textContent = 'Abra esta página por HTTPS (por exemplo, no GitHub Pages): sem isso o navegador bloqueia o Bluetooth e a criptografia.'; $('noBle').classList.remove('hide'); }
 if (DEMO) { setPill('Demonstração', 'busy'); startDemo(); } else autoReconnect();

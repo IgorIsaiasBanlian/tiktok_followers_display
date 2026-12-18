@@ -79,6 +79,8 @@
 #include <esp_random.h>
 #include <esp_system.h>
 #include <esp_heap_caps.h>
+#include <soc/soc.h>
+#include <soc/rtc_cntl_reg.h>
 #include <mbedtls/md.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
@@ -94,15 +96,20 @@ struct DispCfg;
 struct BleClient;
 struct BleEvent;
 struct VidPlay;
+struct LedCfg;
+struct LedFxParams;
 
 // ====================== CONFIGURAÇÕES ======================
+#define CPU_MHZ           240         // 240, 160 ou 80. Reduzir a velocidade do processador reduz o consumo (teste se o ESP32 reinicia ao rodar animações)
+#define BROWNOUT_DETECTOR 1           // 0 = DESLIGA o detector de queda de tensão (SÓ PARA TESTE: se as reinicializações pararem, a causa é a alimentação)
+#define LOOP_STACK_BYTES  16384       // pilha da tarefa principal (o padrão do Arduino é 8192)
 #define DEBUG_SERIAL      1           // 1 = escreve diagnósticos na serial (UART0, 115200). Ajuda a achar quedas e reinícios
 #if DEBUG_SERIAL
 #define DLOG(...) Serial.printf(__VA_ARGS__)
 #else
 #define DLOG(...) ((void)0)
 #endif
-#define FW_VERSION        "1.1.0"
+#define FW_VERSION        "1.2.0"
 #define PROTOCOL_VERSION  1
 
 // ----- Pinos dos displays (placa LL-CARDIS-M V1.1) -----
@@ -209,6 +216,7 @@ static String argGet(const String& args, const char* key) {
   }
   return String();
 }
+SET_LOOP_TASK_STACK_SIZE(LOOP_STACK_BYTES);
 static void* psAlloc(size_t n) {
   void* p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
   if (!p) p = malloc(n);
@@ -1025,10 +1033,15 @@ static void drawText(const TxtCfg& t, const char* s, bool shadow, uint32_t shc) 
   canvas.setTextColor(C(t.c));
   canvas.drawString(s, px, py);
 }
+static uint32_t jpgUs = 0, jpgN = 0, jpgFail = 0;     // estatística da decodificação dos quadros (para o log)
 static void renderScene(const DispCfg& d, uint32_t value, bool have, const VidPlay* pl) {
   briUpdate();
   bool hasVid = pl && pl->slot && pl->len;
-  if (hasVid) canvas.drawJpg(pl->buf, pl->len, 0, 0);            // quadro da animação como fundo (o brilho não afeta)
+  if (hasVid) {
+    uint32_t t0 = micros();
+    if (!canvas.drawJpg(pl->buf, pl->len, 0, 0)) jpgFail++;
+    jpgUs += micros() - t0; jpgN++;
+  }            // quadro da animação como fundo (o brilho não afeta)
   else {
     drawBackground(d);
     if (d.bgi) blitImage(d.bgi, (240 - imgs[d.bgi].w) / 2, (240 - imgs[d.bgi].h) / 2);
@@ -1454,10 +1467,164 @@ static String statJson() {
   j += "],\"fsf\":" + String(fsOk ? (unsigned long)(LittleFS.totalBytes() - LittleFS.usedBytes()) : 0UL) + "}";
   return j;
 }
+
+// ---------------------------- Fita de LEDs endereçáveis (WS2812B / NeoPixel) ----------------------------
+// Os efeitos ficam numa função "pura" (sem Arduino): a mesma conta existe na página (prévia) e foi comparada nos testes.
+// ===== LED_FX_BEGIN =====
+struct LedFxParams { uint8_t fx, speed, rev; uint32_t c1, c2, val, goal; };
+static uint32_t fxScale(uint32_t c, uint32_t k) {                     // k: 0..255
+  uint32_t r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+  return (((r * k + 127) / 255) << 16) | (((g * k + 127) / 255) << 8) | ((b * k + 127) / 255);
+}
+static uint32_t fxMix(uint32_t a, uint32_t b, uint32_t k) {           // k=0: a, k=255: b
+  uint32_t ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255, br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
+  uint32_t r = (ar * (255 - k) + br * k + 127) / 255, g = (ag * (255 - k) + bg * k + 127) / 255, bl = (ab * (255 - k) + bb * k + 127) / 255;
+  return (r << 16) | (g << 8) | bl;
+}
+static uint32_t fxAdd(uint32_t a, uint32_t b) {
+  uint32_t r = ((a >> 16) & 255) + ((b >> 16) & 255), g = ((a >> 8) & 255) + ((b >> 8) & 255), bl = (a & 255) + (b & 255);
+  if (r > 255) r = 255; if (g > 255) g = 255; if (bl > 255) bl = 255;
+  return (r << 16) | (g << 8) | bl;
+}
+static uint32_t fxWheel(uint32_t pos) {
+  pos &= 255;
+  if (pos < 85) return ((255 - pos * 3) << 16) | ((pos * 3) << 8);            // vermelho -> verde
+  if (pos < 170) { pos -= 85; return ((255 - pos * 3) << 8) | (pos * 3); }      // verde -> azul
+  pos -= 170; return ((pos * 3) << 16) | (255 - pos * 3);                        // azul -> vermelho
+}
+static uint32_t fxHash(uint32_t x) { x ^= x >> 16; x *= 0x7feb352dUL; x ^= x >> 15; x *= 0x846ca68bUL; x ^= x >> 16; return x; }
+static uint32_t fxTri(uint32_t u) { u &= 255; return u < 128 ? u * 2 : (255 - u) * 2; }
+static uint32_t fxPhase(uint32_t t, uint32_t sp) { return (uint32_t)(((uint64_t)(t % 3600000UL) * sp * 256ULL) / 6000ULL); }
+#define FX_TIKTOK_CYAN 0x25F4EE
+#define FX_TIKTOK_PINK 0xFE2C55
+// Efeitos: 0 apagado, 1 cor fixa, 2 TikTok (ciano e rosa fluindo), 3 respiração, 4 arco-íris, 5 cometa, 6 barra de meta, 7 cintilar
+static uint32_t ledFxPixel(const LedFxParams& p, int i, int n, uint32_t t) {
+  int idx = p.rev ? (n - 1 - i) : i;
+  uint32_t ph = fxPhase(t, p.speed);
+  switch (p.fx) {
+    case 1: return p.c1;
+    case 2: return fxMix(FX_TIKTOK_CYAN, FX_TIKTOK_PINK, fxTri((uint32_t)idx * 16 + ph));
+    case 3: { uint32_t k = fxTri(ph); k = k * k / 255; return fxMix(p.c2, p.c1, k); }
+    case 4: return fxWheel((uint32_t)idx * 256 / (uint32_t)n + ph);
+    case 5: {
+      int L = n / 4; if (L < 3) L = 3;
+      int h = (int)(((ph & 255) * (uint32_t)n) >> 8);
+      int d = (h - idx + n) % n;
+      if (d < L) return fxMix(p.c2, p.c1, 255 - (uint32_t)d * 255 / (uint32_t)L);
+      return p.c2;
+    }
+    case 6: {
+      uint32_t goal = p.goal ? p.goal : 1;
+      if (p.val >= goal) return fxMix(p.c1, 0xFFFFFF, fxTri(ph + (uint32_t)idx * 6) / 3);
+      uint64_t scaled = (uint64_t)p.val * (uint64_t)n * 256ULL / goal;
+      uint32_t full = (uint32_t)(scaled >> 8), frac = (uint32_t)(scaled & 255);
+      if ((uint32_t)idx < full) return fxScale(p.c1, 200 + fxTri((uint32_t)idx * 10 + 256 - (ph & 255)) / 5);
+      if ((uint32_t)idx == full) return fxMix(p.c2, p.c1, frac);
+      return p.c2;
+    }
+    case 7: {
+      uint32_t k = fxTri(ph + (fxHash((uint32_t)idx * 2654435761UL) & 255));
+      k = k * k / 255; k = k * k / 255;
+      return fxMix(p.c2, p.c1, k);
+    }
+    default: return 0;
+  }
+}
+// Comemoração quando entram seguidores: faíscas ciano, rosa e brancas que vão sumindo; na "grande" (marco) tem arco-íris por baixo.
+static uint32_t ledCelDur(bool strong) { return strong ? 12000UL : 4000UL; }
+static uint32_t ledCelPixel(int i, int n, uint32_t tc, bool strong) {
+  uint32_t dur = ledCelDur(strong);
+  if (tc >= dur) return 0;
+  uint32_t fade = 255 - tc * 255 / dur;
+  uint32_t out = 0;
+  if (strong) out = fxScale(fxWheel((uint32_t)i * 256 / (uint32_t)n + tc * 256 / 1500), 90 * fade / 255);
+  uint32_t h = fxHash((uint32_t)i * 7919UL + tc / 90);
+  if ((h & 7) == 0) {
+    uint32_t pick = (h >> 3) % 3;
+    uint32_t col = pick == 0 ? FX_TIKTOK_CYAN : pick == 1 ? FX_TIKTOK_PINK : 0xFFFFFF;
+    out = fxAdd(out, fxScale(col, fade));
+  }
+  return out;
+}
+static uint32_t ledCompose(const LedFxParams& p, int i, int n, uint32_t t, bool celOn, uint32_t tc, bool strong) {
+  uint32_t c = ledFxPixel(p, i, n, t);
+  if (celOn && tc < ledCelDur(strong)) c = fxAdd(fxScale(c, 110), ledCelPixel(i, n, tc, strong));
+  return c;
+}
+// ===== LED_FX_END =====
+
+#define LED_MAX 200
+static const int8_t LED_PIN_OPTIONS[] = {4, 5, 13, 16, 17, 18, 19, 21, 22, 23, 25, 32, 33};
+struct LedCfg {
+  uint8_t ver, en, fx, speed, rev, order, cel, pin, bri;
+  uint16_t n;
+  uint32_t c1, c2, goal, mstep;
+};
+#define LED_VER 1
+static LedCfg ledCfg;
+static bool dirtyLed = false;
+static volatile uint8_t ledTestReq = 0;       // 1 comemoração pequena, 2 grande (pedido pela página)
+static void ledDefaults() {
+  memset(&ledCfg, 0, sizeof ledCfg);
+  ledCfg.ver = LED_VER; ledCfg.en = 0; ledCfg.fx = 2; ledCfg.speed = 5; ledCfg.rev = 0; ledCfg.order = 0; ledCfg.cel = 1;
+  ledCfg.pin = 4; ledCfg.bri = 60; ledCfg.n = 30; ledCfg.c1 = 0xFE2C55; ledCfg.c2 = 0x000000; ledCfg.goal = 10000; ledCfg.mstep = 1000;
+}
+static bool ledPinOk(int pin) {
+  bool in = false;
+  for (size_t i = 0; i < sizeof(LED_PIN_OPTIONS); i++) if (LED_PIN_OPTIONS[i] == pin) in = true;
+  if (!in) return false;
+  if (cfg.mode == 1 && cfg.cs2 == pin) return false;      // já é o CS do segundo display
+  return true;
+}
+static void ledLoad() {
+  ledDefaults();
+  Preferences pf;
+  pf.begin("tkled", false);
+  LedCfg tmp;
+  if (pf.getBytesLength("c") == sizeof(LedCfg) && pf.getBytes("c", &tmp, sizeof tmp) == sizeof(LedCfg) && tmp.ver == LED_VER && tmp.n >= 1 && tmp.n <= LED_MAX) ledCfg = tmp;
+  pf.end();
+}
+static void ledSave() { Preferences pf; pf.begin("tkled", false); pf.putBytes("c", &ledCfg, sizeof(LedCfg)); pf.end(); }
+static bool rgbText(const String& v, uint32_t& out) {
+  if (v.length() != 6) return false;
+  uint32_t c = 0;
+  for (int i = 0; i < 6; i++) { int h = hexVal(v[i]); if (h < 0) return false; c = (c << 4) | (uint32_t)h; }
+  out = c; return true;
+}
+static bool ledApply(const String& k, const String& v) {
+  uint32_t c;
+  if (k == "en")  { if (v != "0" && v != "1") return false; ledCfg.en = v.toInt(); return true; }
+  if (k == "n")   { if (!intText(v)) return false; long x = v.toInt(); if (x < 1 || x > LED_MAX) return false; ledCfg.n = (uint16_t)x; return true; }
+  if (k == "pin") { if (!intText(v)) return false; long x = v.toInt(); if (!ledPinOk((int)x)) return false; ledCfg.pin = (uint8_t)x; return true; }
+  if (k == "ord") { if (!intText(v)) return false; long x = v.toInt(); if (x < 0 || x > 5) return false; ledCfg.order = (uint8_t)x; return true; }
+  if (k == "bri") { if (!intText(v)) return false; long x = v.toInt(); if (x < 1 || x > 255) return false; ledCfg.bri = (uint8_t)x; return true; }
+  if (k == "fx")  { if (!intText(v)) return false; long x = v.toInt(); if (x < 0 || x > 7) return false; ledCfg.fx = (uint8_t)x; return true; }
+  if (k == "sp")  { if (!intText(v)) return false; long x = v.toInt(); if (x < 1 || x > 10) return false; ledCfg.speed = (uint8_t)x; return true; }
+  if (k == "rev") { if (v != "0" && v != "1") return false; ledCfg.rev = v.toInt(); return true; }
+  if (k == "cel") { if (v != "0" && v != "1") return false; ledCfg.cel = v.toInt(); return true; }
+  if (k == "c1")  { if (!rgbText(v, c)) return false; ledCfg.c1 = c; return true; }
+  if (k == "c2")  { if (!rgbText(v, c)) return false; ledCfg.c2 = c; return true; }
+  if (k == "gl")  { if (!intText(v)) return false; long long x = v.toInt(); if (x < 1 || x > 2000000000LL) return false; ledCfg.goal = (uint32_t)x; return true; }
+  if (k == "ms")  { if (!intText(v)) return false; long long x = v.toInt(); if (x < 0 || x > 2000000000LL) return false; ledCfg.mstep = (uint32_t)x; return true; }
+  return false;
+}
+static String ledJson() {
+  char c1[8], c2[8];
+  snprintf(c1, sizeof c1, "%06x", (unsigned)ledCfg.c1); snprintf(c2, sizeof c2, "%06x", (unsigned)ledCfg.c2);
+  String j = "{\"t\":\"led\",\"en\":" + String(ledCfg.en) + ",\"n\":" + String(ledCfg.n) + ",\"max\":" + String(LED_MAX) + ",\"pin\":" + String(ledCfg.pin);
+  j += ",\"ord\":" + String(ledCfg.order) + ",\"bri\":" + String(ledCfg.bri) + ",\"fx\":" + String(ledCfg.fx) + ",\"sp\":" + String(ledCfg.speed);
+  j += ",\"rev\":" + String(ledCfg.rev) + ",\"cel\":" + String(ledCfg.cel) + ",\"c1\":\"" + c1 + "\",\"c2\":\"" + c2 + "\",\"gl\":" + String((unsigned long)ledCfg.goal);
+  j += ",\"ms\":" + String((unsigned long)ledCfg.mstep) + ",\"pins\":[";
+  for (size_t i = 0; i < sizeof(LED_PIN_OPTIONS); i++) { if (i) j += ","; j += String((int)LED_PIN_OPTIONS[i]); }
+  j += "]}";
+  return j;
+}
+
 static void sendAll(BleClient& c) {
   sendClient(c, cfgJson());
   sendClient(c, dispJson(0));
   sendClient(c, dispJson(1));
+  sendClient(c, ledJson());
   sendClient(c, statJson());
 }
 
@@ -1882,6 +2049,16 @@ static void handleCommand(BleClient& c, const String& line) {
     forEachPair(args, [&](const String& k, const String& v) { if (k != "d" && dispApply(d, k, v)) changed = true; });
     if (changed) { dirtyDisp[d] = true; applyRotation(); markChange(); }
     broadcast(dispJson(d), &c);
+  } else if (verb == "led") {
+    bool changed = false;
+    forEachPair(args, [&](const String& k, const String& v) { if (ledApply(k, v)) changed = true; });
+    if (changed) { dirtyLed = true; markChange(); }
+    String j = ledJson();
+    broadcast(j, &c);
+    sendClient(c, j);
+  } else if (verb == "ledtest") {
+    ledTestReq = (argGet(args, "m") == "1") ? 2 : 1;
+    sendClient(c, "{\"t\":\"ledtest\",\"ok\":1}");
   } else if (verb == "resetd") {
     int d = argGet(args, "d") == "1" ? 1 : 0;
     dispDefaults(dcfg[d]);
@@ -2119,6 +2296,78 @@ static void currentTarget(uint32_t& v, bool& have) {
   else { v = follVal; have = follHave; }
 }
 
+// ----- Tarefa que acende a fita (RMT do ESP32 gera o sinal de 800 kHz sem ocupar o processador) -----
+static const uint8_t LED_ORDERS[6][3] = {{1, 0, 2}, {0, 1, 2}, {2, 0, 1}, {1, 2, 0}, {0, 2, 1}, {2, 1, 0}};   // GRB, RGB, BRG, GBR, RBG, BGR (0=R 1=G 2=B)
+static void ledTask(void*) {
+  rmt_data_t* buf = nullptr;
+  uint16_t bufN = 0;
+  int curPin = -1;
+  bool haveLast = false;
+  uint32_t lastVal = 0, celStart = 0;
+  bool celOn = false, celStrong = false;
+  for (;;) {
+    LedCfg lc = ledCfg;
+    uint32_t now = millis();
+    // detecta seguidores novos (e marcos) para a comemoração
+    uint32_t tv; bool th;
+    currentTarget(tv, th);
+    if (th) {
+      if (haveLast && tv > lastVal && lc.cel) {
+        bool strong = lc.mstep > 0 && (tv / lc.mstep) > (lastVal / lc.mstep);   // passou de um marco (1000, 2000...)
+        if (!celOn) { celOn = true; celStart = now; celStrong = strong; }
+        else if (strong && !celStrong) { celStart = now; celStrong = true; }
+        else if (strong == celStrong) celStart = now;                           // mais seguidores no meio da festa: recomeça
+      }
+      lastVal = tv; haveLast = true;
+    }
+    uint8_t req = ledTestReq;
+    if (req) { ledTestReq = 0; celOn = true; celStart = now; celStrong = (req == 2); }
+    if (celOn && now - celStart >= ledCelDur(celStrong)) celOn = false;
+
+    if (!lc.en) {
+      if (curPin >= 0) {                                 // desligou: apaga a fita e solta o pino
+        if (buf) { for (int i = 0; i < bufN * 24; i++) { buf[i].level0 = 1; buf[i].duration0 = 4; buf[i].level1 = 0; buf[i].duration1 = 9; } rmtWrite(curPin, buf, bufN * 24, 100); }
+        rmtDeinit(curPin); curPin = -1;
+        free(buf); buf = nullptr; bufN = 0;
+      }
+      vTaskDelay(pdMS_TO_TICKS(150));
+      continue;
+    }
+    if (curPin != lc.pin) {
+      if (curPin >= 0) rmtDeinit(curPin);
+      curPin = -1;
+      if (!rmtInit(lc.pin, RMT_TX_MODE, RMT_MEM_NUM_BLOCKS_4, 10 * 1000 * 1000)) { DLOG("LED: rmtInit falhou no pino %d\n", lc.pin); vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
+      curPin = lc.pin;
+    }
+    if (bufN != lc.n || !buf) {
+      free(buf);
+      buf = (rmt_data_t*)malloc(sizeof(rmt_data_t) * 24 * lc.n);
+      if (!buf) { bufN = 0; DLOG("LED: sem memoria para %u LEDs\n", lc.n); vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
+      bufN = lc.n;
+    }
+    LedFxParams fp;
+    fp.fx = lc.fx; fp.speed = lc.speed; fp.rev = lc.rev; fp.c1 = lc.c1; fp.c2 = lc.c2; fp.val = tv; fp.goal = lc.goal;
+    if (!th) fp.val = 0;
+    uint32_t tc = celOn ? now - celStart : 0;
+    const uint8_t* ord = LED_ORDERS[lc.order > 5 ? 0 : lc.order];
+    for (int i = 0; i < lc.n; i++) {
+      uint32_t c = ledCompose(fp, i, lc.n, now, celOn, tc, celStrong);
+      uint8_t ch[3] = {(uint8_t)(((c >> 16) & 255) * lc.bri / 255), (uint8_t)(((c >> 8) & 255) * lc.bri / 255), (uint8_t)((c & 255) * lc.bri / 255)};
+      for (int b = 0; b < 3; b++) {
+        uint8_t v = ch[ord[b]];
+        for (int bit = 0; bit < 8; bit++) {
+          rmt_data_t& d = buf[i * 24 + b * 8 + bit];
+          bool one = v & (0x80 >> bit);
+          d.level0 = 1; d.duration0 = one ? 8 : 4;       // 10 MHz: 0,8 µs / 0,4 µs
+          d.level1 = 0; d.duration1 = one ? 5 : 9;
+        }
+      }
+    }
+    rmtWrite(curPin, buf, lc.n * 24, 100);
+    vTaskDelay(pdMS_TO_TICKS(25));
+  }
+}
+
 static const char* resetReasonText() {
   switch (esp_reset_reason()) {
     case ESP_RST_POWERON: return "ligou a energia";
@@ -2136,6 +2385,12 @@ void setup() {
   delay(50);
   DLOG("\n=== TikTok Followers Display %s ===\nUltimo reinicio: %s\n", FW_VERSION, resetReasonText());
 #endif
+#if BROWNOUT_DETECTOR == 0
+  WRITE_PERI_REG(RTC_CNTL_BROWN_OUT_REG, 0);
+#endif
+#if CPU_MHZ != 240
+  setCpuFrequencyMhz(CPU_MHZ);
+#endif
   cfgMux = xSemaphoreCreateMutex();
   cfgLoad();
   dispLoad(0);
@@ -2149,6 +2404,8 @@ void setup() {
   currentTarget(shownTarget, shownHave);
   dispVal = (float)shownTarget;
   renderAll(true, true, shownTarget, shownHave);
+  ledLoad();
+  xTaskCreatePinnedToCore(ledTask, "led", 4096, nullptr, 2, nullptr, 0);
   xTaskCreatePinnedToCore(netTask, "net", 16384, nullptr, 1, nullptr, 0);   // o Wi-Fi começa a conectar já, enquanto o Bluetooth sobe
   authLoad();
   nameLoad();
@@ -2163,6 +2420,7 @@ void loop() {
   if (restartReq && (int32_t)(millis() - restartAt) >= 0) {
     restartReq = false;
     if (dirtyCfg) cfgSave();
+    if (dirtyLed) ledSave();
     for (int i = 0; i < 2; i++) if (dirtyDisp[i]) dispSave(i);
     for (int i = 0; i < BLE_MAX_CLIENTS; i++) if (clients[i].used) bleServer->disconnect(clients[i].handle);
     delay(300);
@@ -2186,6 +2444,19 @@ void loop() {
     needRender = true;
   }
   vidTick(now);
+#if DEBUG_SERIAL
+  {                                                  // enquanto uma animação toca, escreve a cada 2 s o estado da memória (acha vazamento e falta de pilha)
+    static uint32_t lm = 0;
+    if ((vp[0].slot || vp[1].slot) && now - lm >= 2000) {
+      lm = now;
+      DLOG("VID t=%lus heap=%u min=%u maior=%u psram=%u pilha_livre=%u quadros=%u falhas=%u media=%uus wifi=%d\n", (unsigned long)(now / 1000),
+           (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap(), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
+           (unsigned)ESP.getFreePsram(), (unsigned)uxTaskGetStackHighWaterMark(NULL) * 4, (unsigned)jpgN, (unsigned)jpgFail,
+           (unsigned)(jpgN ? jpgUs / jpgN : 0), (int)wifiSt);
+      jpgUs = 0; jpgN = 0;
+    }
+  }
+#endif
   bool full = needRender && now - lastFrame >= (animating ? 40UL : 80UL);
   bool va = needVid[0], vb = needVid[1];
   if (full || va || vb) {
@@ -2195,8 +2466,9 @@ void loop() {
   }
 
   // salva na memória flash 0,8 s depois da última alteração (sem desgastar: só grava quando você solta o controle)
-  if ((dirtyCfg || dirtyDisp[0] || dirtyDisp[1]) && millis() - lastChange > 800) {
+  if ((dirtyCfg || dirtyLed || dirtyDisp[0] || dirtyDisp[1]) && millis() - lastChange > 800) {
     if (dirtyCfg) { cfgSave(); dirtyCfg = false; }
+    if (dirtyLed) { ledSave(); dirtyLed = false; }
     for (int i = 0; i < 2; i++) if (dirtyDisp[i]) { dispSave(i); dirtyDisp[i] = false; }
   }
   delay(5);
