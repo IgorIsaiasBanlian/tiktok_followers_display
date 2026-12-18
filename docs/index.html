@@ -141,7 +141,8 @@ a{color:var(--acc)}
       <h2>Conecte ao seu display</h2>
       <p>Ligue a placa, deixe o Bluetooth do aparelho ativado e toque no botão. A página conversa com o ESP32 só por Bluetooth LE; nada passa por servidores.</p>
       <button class="btn pri" id="btnConnect">Conectar por Bluetooth</button>
-      <div class="hint" style="margin-top:14px">Funciona no Chrome/Edge (computador e Android). No iPhone use um navegador com suporte a Web Bluetooth (como o Bluefy).</div>
+      <button class="btn sm hide" id="btnAll" type="button" style="margin-top:10px">Mostrar todos os dispositivos</button>
+      <div class="hint" style="margin-top:14px">Funciona no Chrome/Edge (computador e Android). No iPhone use o app Bluefy. Se a lista aparecer vazia ou a placa não for encontrada, toque em “Mostrar todos os dispositivos” e escolha a placa pelo nome.</div>
       <div class="hint hide" id="remHint" style="margin-top:10px">Login salvo neste aparelho: depois de escolher a placa na lista, você entra sem digitar a senha. (Por segurança, o navegador exige esse toque para o Bluetooth; alguns Chrome recentes reconectam sozinhos.)</div>
       <div class="note err hide" id="noBle" style="text-align:left;margin-top:16px"></div>
       <div style="margin-top:14px"><button class="btn sm" id="btnDemo">Ver em modo demonstração</button></div>
@@ -405,8 +406,22 @@ a{color:var(--acc)}
 </div></div>
 <div id="toasts"></div>
 
+<script id="early">
+// Roda antes do script principal: se ele falhar ao carregar (navegador antigo, por exemplo), o toque no botão mostra o motivo
+window.pageError = ''; window.mainRan = false;
+function earlyShow(t) { var e = document.getElementById('noBle'); if (e) { e.textContent = t; e.classList.remove('hide'); } }
+window.addEventListener('error', function (e) {
+  window.pageError = e.message + (e.filename ? ' [' + String(e.filename).split('/').pop() + ':' + e.lineno + ':' + e.colno + ']' : '');
+  if (window.console) console.log('Erro na página:', window.pageError);
+  if (!window.mainRan) earlyShow('Algo deu errado ao carregar a página (' + window.pageError + '). Feche o navegador, abra o link de novo e, se continuar, atualize a página.');
+});
+document.getElementById('btnConnect').addEventListener('click', function () {
+  if (!window.mainRan) earlyShow('A página não terminou de carregar. Feche o navegador, abra o link de novo e, se continuar, atualize a página.');
+});
+</script>
 <script>
 "use strict";
+window.mainRan = true;
 /* ===================== Constantes ===================== */
 const UUID = {
   svc: '7a3c0000-5e1d-4b8a-9c2f-6d4e8b1a30f5', cmd: '7a3c0001-5e1d-4b8a-9c2f-6d4e8b1a30f5',
@@ -422,7 +437,46 @@ const toHex = b => Array.from(b instanceof Uint8Array ? b : new Uint8Array(b), x
 const fromHex = h => { const o = new Uint8Array(h.length / 2); for (let i = 0; i < o.length; i++) o[i] = parseInt(h.substr(i * 2, 2), 16); return o; };
 const strHex = s => toHex(te.encode(s));
 const hexStr = h => { try { return new TextDecoder().decode(fromHex(h || '')); } catch (e) { return ''; } };
-async function sha256(bytes) { return new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)); }
+// SHA-256 e HMAC em JavaScript puro: usados quando o navegador não tem crypto.subtle (alguns navegadores de iPhone, páginas sem HTTPS)
+const HAS_SUBTLE = !!(window.crypto && crypto.subtle);
+// ===== SHA_JS_BEGIN =====
+const SHA_K = new Uint32Array([
+  0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+  0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+  0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+  0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2]);
+const ror32 = (x, c) => (x >>> c) | (x << (32 - c));
+function sha256js(data) {
+  const l = data.length, nb = (l + 9 + 63) >> 6, buf = new Uint8Array(nb * 64);
+  buf.set(data); buf[l] = 0x80;
+  const dv = new DataView(buf.buffer);
+  dv.setUint32(buf.length - 8, Math.floor(l / 0x20000000)); dv.setUint32(buf.length - 4, (l << 3) >>> 0);
+  const h = new Uint32Array([0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19]), w = new Uint32Array(64);
+  for (let off = 0; off < buf.length; off += 64) {
+    for (let t = 0; t < 16; t++) w[t] = dv.getUint32(off + t * 4);
+    for (let t = 16; t < 64; t++) {
+      const s0 = ror32(w[t-15], 7) ^ ror32(w[t-15], 18) ^ (w[t-15] >>> 3), s1 = ror32(w[t-2], 17) ^ ror32(w[t-2], 19) ^ (w[t-2] >>> 10);
+      w[t] = w[t-16] + s0 + w[t-7] + s1;
+    }
+    let a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
+    for (let t = 0; t < 64; t++) {
+      const S1 = ror32(e, 6) ^ ror32(e, 11) ^ ror32(e, 25), ch = (e & f) ^ (~e & g), t1 = (hh + S1 + ch + SHA_K[t] + w[t]) >>> 0;
+      const S0 = ror32(a, 2) ^ ror32(a, 13) ^ ror32(a, 22), mj = (a & b) ^ (a & c) ^ (b & c), t2 = (S0 + mj) >>> 0;
+      hh = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+    }
+    h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
+  }
+  const out = new Uint8Array(32), ov = new DataView(out.buffer);
+  for (let i = 0; i < 8; i++) ov.setUint32(i * 4, h[i]);
+  return out;
+}
+function hmacJs(key, msg) {
+  const k = new Uint8Array(64); k.set(key.length > 64 ? sha256js(key) : key);
+  const cat = (a, b) => { const o = new Uint8Array(a.length + b.length); o.set(a); o.set(b, a.length); return o; };
+  return sha256js(cat(k.map(v => v ^ 0x5c), sha256js(cat(k.map(v => v ^ 0x36), msg))));
+}
+// ===== SHA_JS_END =====
+async function sha256(bytes) { return HAS_SUBTLE ? new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)) : sha256js(bytes); }
 // Mesma derivação do firmware: h = SHA256(salt:user:pass); depois 1999 x h = SHA256(h || salt) (salt como texto hexadecimal)
 async function deriveKey(saltHex, user, pass) {
   let h = await sha256(te.encode(saltHex + ':' + user + ':' + pass));
@@ -432,6 +486,7 @@ async function deriveKey(saltHex, user, pass) {
   return h;
 }
 async function hmac(keyBytes, msg) {
+  if (!HAS_SUBTLE) return hmacJs(keyBytes, typeof msg === 'string' ? te.encode(msg) : msg);
   const k = await crypto.subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   return new Uint8Array(await crypto.subtle.sign('HMAC', k, typeof msg === 'string' ? te.encode(msg) : msg));
 }
@@ -545,20 +600,58 @@ function handleEvent(ev) {
 }
 
 /* ===================== Bluetooth LE ===================== */
-let chCmd, chImg, chEvt, chOta, chVid, reconnecting = false;
-async function btConnect() {
+let chCmd, chImg, chEvt, chOta, chVid, reconnecting = false, gq = Promise.resolve();
+// Pacotes grandes demais para o Bluetooth do iPhone (MTU de ~185 bytes) falham: sem writeValueWithResponse, limita o pedaço
+const capChunk = n => (chCmd && !chCmd.writeValueWithResponse) ? Math.min(n, 178) : n;
+// Texto de um erro, mesmo quando o navegador rejeita com um número ou texto solto
+function errTxt(e) { if (e && (e.name || e.message)) return (e.name || 'Erro') + (e.message ? ': ' + e.message : ''); return 'código ' + String(e); }
+const nap = ms => new Promise(r => setTimeout(r, ms));
+function noBluetoothText() {
+  return !window.isSecureContext
+    ? 'O Bluetooth só funciona em páginas seguras: abra esta página pelo endereço https:// do projeto (GitHub Pages).'
+    : 'Este navegador não tem Web Bluetooth. Use o Chrome ou o Edge no Android, Windows, macOS ou ChromeOS. O Safari e o Firefox não funcionam; no iPhone, use o app Bluefy.';
+}
+let connecting = false;
+// all = false: só as placas deste projeto; all = true: lista tudo (para navegadores, como o Bluefy, em que o filtro às vezes não acha a placa)
+async function btConnect(all) {
   if (DEMO) return startDemo();
-  if (!navigator.bluetooth) { $('noBle').textContent = 'Este navegador não tem Web Bluetooth. Use o Chrome ou o Edge, em endereço HTTPS.'; $('noBle').classList.remove('hide'); return; }
+  const say = t => { const e = $('noBle'); e.textContent = t || ''; e.classList.toggle('hide', !t); };
+  if (!navigator.bluetooth) { say(noBluetoothText()); return; }     // o botão nunca é desativado: alguns navegadores só oferecem o Bluetooth depois que a página carrega
+  say(''); $('btnAll').classList.add('hide');
+  setPill('Procurando…', 'busy');
+  // se nada acontecer, avisa em vez de ficar mudo
+  const slow = setTimeout(() => {
+    say('A lista de dispositivos não apareceu. Confira se o Bluetooth está ligado e permitido para este navegador nos Ajustes do aparelho.');
+    $('btnAll').classList.remove('hide');
+  }, 8000);
+  let chosen;
   try {
-    setPill('Procurando…', 'busy');
-    device = await navigator.bluetooth.requestDevice({ filters: [{ services: [UUID.svc] }], optionalServices: [UUID.svc] });
-    device.addEventListener('gattserverdisconnected', onGattLost);
-    await gattOpen();
-    manualClose = false;
-    await beginSession();
+    // precisa ser chamado direto no toque: nada de "await" antes
+    chosen = await navigator.bluetooth.requestDevice(all
+      ? { acceptAllDevices: true, optionalServices: [UUID.svc] }
+      : { filters: [{ services: [UUID.svc] }] });
+    if (!chosen || !chosen.gatt) throw new Error('o navegador não devolveu um dispositivo');
   } catch (e) {
-    if (e && e.name === 'NotFoundError') setPill('Desconectado'); else { setPill('Falha ao conectar'); toast('Não conectou: ' + (e.message || e), 'err'); }
-  }
+    if (window.console) console.log('requestDevice:', errTxt(e));
+    setPill('Desconectado');
+    if (!(e && e.name === 'NotFoundError')) say('Não foi possível abrir a lista de dispositivos (' + errTxt(e) + '). Confira se o Bluetooth está ligado e tente de novo.');
+    $('btnAll').classList.remove('hide');
+    return;
+  } finally { clearTimeout(slow); }
+  device = chosen;
+  device.addEventListener('gattserverdisconnected', onGattLost);
+  connecting = true;
+  try {
+    for (let i = 0; i < 3; i++) {                       // a 1ª conexão às vezes falha (Android, iPhone): tenta de novo
+      try { await gattOpen(); manualClose = false; await beginSession(); return; }
+      catch (e) {
+        if (window.console) console.log('conexão:', errTxt(e));
+        try { device.gatt.disconnect(); } catch (x) { }
+        if (i === 2) { setPill('Falha ao conectar'); say('Não foi possível conectar (' + errTxt(e) + '). Chegue mais perto da placa e tente de novo; se não funcionar, toque em “Mostrar todos os dispositivos”.'); $('btnAll').classList.remove('hide'); }
+        else await nap(600);
+      }
+    }
+  } finally { connecting = false; }
 }
 // Ao atualizar a página o navegador esquece a conexão. Se ele permitir (Chrome recente), reabre sozinho o aparelho já autorizado,
 // sem abrir a lista de dispositivos; o login salvo por "Manter conectado" entra em seguida.
@@ -591,20 +684,23 @@ async function gattOpen() {
   chOta = null; try { chOta = await svc.getCharacteristic(UUID.ota); } catch (e) { }   // firmware antigo não tem
   chVid = null; try { chVid = await svc.getCharacteristic(UUID.vid); } catch (e) { }
   const dec = new TextDecoder();
-  chEvt.addEventListener('characteristicvaluechanged', e => onRx(dec.decode(e.target.value)));
+  chEvt.addEventListener('characteristicvaluechanged', e => onRx(dec.decode(e.target.value, { stream: true })));
   await chEvt.startNotifications();
-  rxBuf = '';
+  rxBuf = ''; gq = Promise.resolve();
+  // O Web Bluetooth não aceita duas operações ao mesmo tempo: tudo passa por uma fila. O Bluefy (iPhone) não tem writeValueWithResponse.
+  const gatt = fn => { const p = gq.then(fn); gq = p.catch(() => { }); return p; };
+  const wAck = (c, d) => c.writeValueWithResponse ? c.writeValueWithResponse(d) : c.writeValue(d);
   T = {
-    write: v => chCmd.writeValueWithResponse(te.encode(v)),
-    writeImg: b => chImg.writeValueWithResponse(b),
-    writeOta: b => chOta.writeValueWithResponse(b),
-    writeVid: b => chVid.writeValueWithResponse(b),
+    write: v => gatt(() => wAck(chCmd, te.encode(v))),
+    writeImg: b => gatt(() => wAck(chImg, b)),
+    writeOta: b => gatt(() => wAck(chOta, b)),
+    writeVid: b => gatt(() => wAck(chVid, b)),
     close: () => { try { device.gatt.disconnect(); } catch (e) { } }
   };
 }
 async function onGattLost() {
   S.authed = false; T = null;
-  if (manualClose) return;
+  if (manualClose || connecting) return;
   setPill('Reconectando…', 'busy');
   if (reconnecting) return; reconnecting = true;
   for (let i = 0; i < 8 && !manualClose; i++) {
@@ -1139,7 +1235,7 @@ async function sendImage() {
   try {
     const rd = await request('img s=' + upSlot + '&w=' + upW + '&h=' + upH, e => e.t === 'img' && (e.st === 'ready' || e.st === 'err'), 8000);
     if (rd.st === 'err') throw new Error('A placa recusou (' + rd.err + ').');
-    const chunk = Math.max(16, rd.chunk | 0); let off = 0;
+    const chunk = Math.max(16, capChunk(rd.chunk | 0)); let off = 0;
     const done = new Promise((res, rej) => { upWait = { res, rej }; });
     done.catch(() => { });
     while (off < upData.length) {
@@ -1188,7 +1284,7 @@ async function sendOta() {
     const r = await hmacHex(S.K, 'ota|' + n.nonce + '|' + otaBin.length + '|' + otaHash);
     const rd = await request('ota s=' + otaBin.length + '&h=' + otaHash + '&r=' + r, e => e.t === 'ota' && (e.st === 'ready' || e.st === 'err'), 15000);
     if (rd.st === 'err') throw new Error(otaErrText(rd.err));
-    const chunk = Math.max(16, rd.chunk | 0), win = rd.win || 16384; let off = 0;
+    const chunk = Math.max(16, capChunk(rd.chunk | 0)), win = rd.win || 16384; let off = 0;
     while (off < otaBin.length) {
       while (off - run.acked > win) await new Promise((res, rej) => { run.wake = res; run.err = rej; setTimeout(() => rej(new Error('A placa parou de responder.')), 15000); });
       const m = Math.min(chunk, otaBin.length - off), pk = new Uint8Array(4 + m);
@@ -1301,7 +1397,7 @@ async function sendVid() {
   try {
     const rd = await request('vid s=' + vidSlot + '&n=' + vidBytes.length + '&f=' + vidMeta.frames + '&r=' + vidMeta.fps, e => e.t === 'vid' && (e.st === 'ready' || e.st === 'err'), 10000);
     if (rd.st === 'err') throw new Error(vidErrText(rd.err));
-    const chunk = Math.max(16, rd.chunk | 0), win = rd.win || 16384; let off = 0;
+    const chunk = Math.max(16, capChunk(rd.chunk | 0)), win = rd.win || 16384; let off = 0;
     while (off < vidBytes.length) {
       while (off - run.acked > win) await new Promise((res, rej) => { run.wake = res; run.err = rej; setTimeout(() => rej(new Error('A placa parou de responder.')), 15000); });
       const m = Math.min(chunk, vidBytes.length - off), pk = new Uint8Array(4 + m);
@@ -1324,7 +1420,7 @@ function loadCachedVids() { for (let i = 1; i <= 8; i++) { try { const u = local
 
 /* ===================== Ligações de eventos ===================== */
 function bind() {
-  $('btnConnect').onclick = btConnect; $('btnDemo').onclick = () => { location.search = '?demo'; };
+  $('btnConnect').onclick = () => btConnect(false); $('btnAll').onclick = () => btConnect(true); $('btnDemo').onclick = () => { location.search = '?demo'; };
   $('btnOut').onclick = btClose; $('btnLogin').onclick = doLogin;
   $('lgPass').onkeydown = e => { if (e.key === 'Enter') doLogin(); };
   $('btnLogout').onclick = doLogout;
