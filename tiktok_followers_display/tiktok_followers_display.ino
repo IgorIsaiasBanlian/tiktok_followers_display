@@ -4,6 +4,12 @@
   Bluetooth LE a partir de uma página Web (Web Bluetooth) hospedada, por exemplo, no GitHub Pages.
   O ESP32 usa o Wi-Fi só para buscar o número de seguidores; toda a configuração é feita por Bluetooth.
 
+  O que o programa faz (versão 1.3.0):
+    - mostra seguidores (lidos do TikTok), Diamantes (digitados na página) ou os dois alternando, em cada display;
+    - personalização completa de cada tela (fontes, cores, fundo, imagens, animações GIF/vídeo, ícones, anéis, meta);
+    - fita de LEDs endereçável (WS2812B / NeoPixel) com efeitos e comemoração quando os números sobem;
+    - login e senha por desafio-resposta, Wi-Fi configurado pela página e atualização do firmware pelo ar (OTA).
+
   Autoria: Igor Isaias Banlian, com a ajuda do Claude Sonnet 5.5 (Anthropic).
 
   Copyright (C) 2026 Igor Isaias Banlian
@@ -38,8 +44,9 @@
     Placa: "ESP32 Dev Module"
     Flash Size: "16MB (128Mb)"
     PSRAM: "Enabled"   (o programa funciona sem, mas a PSRAM deixa a memória bem mais folgada)
-    Partition Scheme: "8M with spiffs (3MB APP/1.5MB SPIFFS)"
-                      Dois espaços de aplicativo de 3 MB (é o que permite a atualização OTA) e uma partição "spiffs"
+    Partition Scheme: use o "partitions.csv" do projeto (veja abaixo). Sem ele, escolha
+                      "8M with spiffs (3MB APP/1.5MB SPIFFS)":
+                      dois espaços de aplicativo de 3 MB (é o que permite a atualização OTA) e uma partição "spiffs"
                       (as imagens ficam nela, como arquivos LittleFS). NÃO servem: esquemas "No OTA" (Huge APP,
                       Large APP...), que não permitem OTA, e esquemas "FATFS", cuja partição tem outro nome.
     Upload Speed: 230400 (ou 512000, se funcionar)
@@ -54,16 +61,17 @@
 
   Como usar:
     1) Grave o código (veja no README como colocar a placa em modo de gravação).
-    2) Abra a página do projeto (pasta "docs", publicada no GitHub Pages) no Chrome ou no Edge,
-       toque em "Conectar por Bluetooth" e escolha "TikTok-Display".
+    2) Abra a página do projeto (pasta "docs", publicada no GitHub Pages) no Chrome ou no Edge (no iPhone, use o
+       app Bluefy), toque em "Conectar por Bluetooth" e escolha "TikTok-Display".
     3) Login de fábrica: usuário "admin" / senha "mudar123" (troque na própria página, aba "Dispositivo").
        Esqueceu a senha? Coloque RESET_AUTH_ON_BOOT em 1, grave, entre com o login de fábrica, troque a senha
        e volte para 0.
 
   SOBRE A FONTE DOS DADOS: o TikTok não oferece uma API gratuita e aberta para o número de seguidores. Por
-  padrão o programa lê a página pública do perfil (o número vem embutido nela em JSON). Isso depende do
-  TikTok servir essa página ao ESP32 e pode parar de funcionar a qualquer momento. Por isso existe também a
-  fonte "URL personalizada" (qualquer endereço que devolva um JSON com o número) e o modo manual.
+  padrão o programa lê a página "embed" do perfil (tiktok.com/embed/@usuario), que traz o número embutido.
+  Isso depende do TikTok servir essa página ao ESP32 e pode parar de funcionar a qualquer momento. Por isso
+  existe também a fonte "URL personalizada" (qualquer endereço que devolva um JSON com o número) e o modo
+  manual. Já o total de Diamantes NÃO é público: ele é digitado na aba "Diamantes" da página.
 */
 
 #define LGFX_USE_V1
@@ -764,7 +772,7 @@ static void lastSave(const char* user, uint8_t src, uint32_t v) {
 }
 
 static volatile uint32_t lastBytes = 0;       // bytes lidos na última tentativa
-static volatile uint8_t  lastSrcIdx = 0;      // de onde veio o último número: 1 página do perfil, 2 página "embed", 3 URL personalizada
+static volatile uint8_t  lastSrcIdx = 0;      // de onde veio o último número: 2 página "embed" do perfil, 3 URL personalizada (1 era a página do perfil, que não é mais usada)
 
 // Uma tentativa em um endereço. Devolve 0 (achou), 3 rede/TLS, 4 erro HTTP, 5 a página veio sem o número,
 // 6 pouca memória, 7 parece uma página de bloqueio/verificação anti-robô.

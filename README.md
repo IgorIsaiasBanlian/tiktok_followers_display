@@ -3,12 +3,14 @@
 ![Licença: GPL v3](https://img.shields.io/badge/licen%C3%A7a-GPL%20v3-blue)
 ![Plataforma: ESP32](https://img.shields.io/badge/plataforma-ESP32-red)
 ![Configuração: Bluetooth LE](https://img.shields.io/badge/configura%C3%A7%C3%A3o-Bluetooth%20LE-informational)
+![IDE: Arduino](https://img.shields.io/badge/IDE-Arduino-00979D)
+![LEDs: WS2812B / NeoPixel](https://img.shields.io/badge/LEDs-WS2812B%20%2F%20NeoPixel-green)
 
 Mostra o número de seguidores de um perfil do TikTok em **dois displays redondos GC9A01 (240×240)** da placa *Devil's Eye V6.0* (`LL-CARDIS-M V1.1`, ESP32-D0WD-V3). Toda a configuração é feita por **Bluetooth LE**, a partir de uma **página web hospedada no GitHub Pages**, protegida por **login e senha** (desafio-resposta HMAC-SHA256: a senha nunca trafega).
 
 O firmware é **um único arquivo `.ino`**; a página de controle é um único `index.html`, sem servidor e sem conta em nuvem: os dados vão do seu navegador direto para a placa.
 
-**Sumário:** [Funcionalidades](#funcionalidades) · [Como funciona](#como-funciona) · [Hardware](#hardware) · [Instalação](#instalação) · [Primeiros passos](#primeiros-passos) · [Personalização](#personalização) · [Segurança](#segurança) · [Limitações](#limitações) · [Solução de problemas](#solução-de-problemas) · [Protocolo](#para-desenvolvedores-protocolo) · [Estado dos testes](#estado-dos-testes) · [Licença](#licença)
+**Sumário:** [Funcionalidades](#funcionalidades) · [Como funciona](#como-funciona) · [Hardware](#hardware) · [Instalação](#instalação) · [Primeiros passos](#primeiros-passos) · [Personalização](#personalização) · [Segurança](#segurança) · [Limitações](#limitações) · [Solução de problemas](#solução-de-problemas) · [Protocolo](#para-desenvolvedores-protocolo) · [Estrutura](#estrutura) · [Estado dos testes](#estado-dos-testes) · [Licença](#licença)
 
 > [!NOTE]
 > Compilação na Arduino IDE e funcionamento na placa (displays, Bluetooth, Wi-Fi e leitura do TikTok) **foram testados e estão OK**. Os detalhes estão em [Estado dos testes](#estado-dos-testes).
@@ -48,6 +50,7 @@ O firmware é **um único arquivo `.ino`**; a página de controle é um único `
 - **Atualização do firmware pelo ar (OTA) por Bluetooth**, com conferência de SHA-256 antes de ativar.
 - Campos de senha com botão **Mostrar/Ocultar**; modo de energia do Wi-Fi ajustável (contra oscilação de brilho).
 - Troca de usuário e senha, nome Bluetooth, "manter conectado", reconexão automática e modo demonstração (`?demo`).
+- Painel de **situação** em português simples (Wi-Fi, sinal, de onde vem o número, o que deu errado na última leitura e o que fazer) e mensagens de erro sem códigos técnicos.
 
 ## Como funciona
 
@@ -91,7 +94,7 @@ Placa `LL-CARDIS-M V1.1` com ESP32-D0WD-V3 (16 MB de flash, 8 MB de PSRAM) e dis
 
 ### Ligações (telas independentes)
 
-De fábrica **todos os pinos dos dois conectores estão em paralelo**, então os dois displays mostram a mesma imagem. Para telas diferentes, levante/isole o fio **CS** de um dos conectores e ligue-o a um GPIO livre (o pad **P20**, que se supõe ser o GPIO13, ou o P24, supostamente GPIO4).
+De fábrica **todos os pinos dos dois conectores estão em paralelo**, então os dois displays mostram a mesma imagem. Para telas diferentes, levante/isole o fio **CS** de um dos conectores e ligue-o a um GPIO livre (o pad **P20**, que se supõe ser o GPIO13, ou o P24, supostamente GPIO4). **Testado:** com o CS do display 2 no pad P20 (GPIO13), as duas telas funcionam de forma independente.
 
 **Confirme com o multímetro**, medindo a continuidade do pad até o pino do chip (GPIO13 = pino 20, GPIO4 = pino 24 do QFN48). Depois escolha o pino na aba *Dispositivo* (a placa reinicia). Nunca deixe o GPIO12 em nível alto na inicialização.
 
@@ -122,7 +125,7 @@ De fábrica **todos os pinos dos dois conectores estão em paralelo**, então os
 
 Publique a pasta `docs/` (*Settings → Pages →* Branch `main`, pasta `/docs`). A página exige HTTPS (Web Bluetooth).
 
-**Navegadores:** Chrome e Edge (Windows, macOS, Linux, ChromeOS, Android). Firefox e Safari não têm Web Bluetooth; no iPhone, use o app Bluefy.
+**Navegadores:** Chrome e Edge (Windows, macOS, Linux, ChromeOS, Android). Firefox e Safari não têm Web Bluetooth; no iPhone, use o app Bluefy (a página foi adaptada a ele, mas essa adaptação ainda não foi verificada num aparelho real; veja [Estado dos testes](#estado-dos-testes)).
 
 ## Primeiros passos
 
@@ -130,13 +133,14 @@ Publique a pasta `docs/` (*Settings → Pages →* Branch `main`, pasta `/docs`)
 2. Entre com o login de fábrica `admin` / `mudar123` e **troque a senha** na aba *Dispositivo*.
 3. Na aba *Wi-Fi*, escolha a rede e digite a senha.
 4. Na aba *Perfil*, informe o usuário do TikTok e o intervalo de atualização.
-5. Nas abas *Aparência* e *Imagens*, deixe o visual do seu jeito. Para ver tudo sem a placa, abra a página com `?demo`.
+5. Nas abas *Aparência* e *Imagens*, deixe o visual do seu jeito. Se quiser mostrar **Diamantes**, digite o valor na aba *Diamantes* e escolha o que cada tela exibe. Com uma fita de LEDs ligada, configure-a na aba *LEDs*.
+6. Para ver tudo sem a placa, abra a página com `?demo`.
 
 Marcando "Manter conectado neste aparelho", a página guarda o login e entra sozinha nas próximas vezes (ela tenta reabrir a placa já autorizada; se o navegador não permitir, basta tocar em Conectar e escolher a placa).
 
 ## Personalização
 
-Pela página: tudo o que está em [Funcionalidades](#funcionalidades). No código (início do `.ino`): pinos, frequência SPI, `PANEL_INVERT` / `PANEL_RGB_ORDER`, nome BLE, potência do Wi-Fi, `MIN_INTERVAL_S`, `DEBUG_SERIAL` e `RESET_AUTH_ON_BOOT` (volta ao login de fábrica).
+Pela página: tudo o que está em [Funcionalidades](#funcionalidades) (o valor de Diamantes, aliás, só existe pela página: ele é digitado por você). No código (início do `.ino`): pinos, frequência SPI, `PANEL_INVERT` / `PANEL_RGB_ORDER`, nome BLE, potência do Wi-Fi, `MIN_INTERVAL_S`, `DEBUG_SERIAL` e `RESET_AUTH_ON_BOOT` (volta ao login de fábrica).
 
 ## Segurança
 
@@ -168,10 +172,10 @@ Pela página: tudo o que está em [Funcionalidades](#funcionalidades). No códig
 | O brilho do display oscila ("flicker") depois de conectar ao Wi-Fi | O rádio Wi-Fi puxa corrente em rajadas e a alimentação da placa oscila. Na aba *Dispositivo*, em **Energia do Wi-Fi**, teste *Desligar o Wi-Fi entre as leituras* (o Wi-Fi só liga na hora de buscar o número) e, depois, *Rádio sempre ligado* (corrente constante). Se persistir, o conserto é de hardware: um capacitor de 100–470 µF perto do regulador/ESP32 ou uma fonte melhor. |
 | A placa reinicia sozinha alguns segundos depois de começar uma animação | Abra o monitor serial (115200, fios DTR/RTS removidos) e leia a linha "Ultimo reinicio" depois da queda: *brownout* = alimentação fraca; *panic* = erro de programa (cole o texto que vem junto); *watchdog* = travamento. Enquanto a animação toca, o log escreve a cada 2 s a linha `VID ...` (memória livre, pilha, tempo por quadro). No início do `.ino` há três chaves de teste: `CPU_MHZ` (160 consome menos), `BROWNOUT_DETECTOR` (0 desliga o detector, só para teste) e `LOOP_STACK_BYTES`. |
 | A fita de LEDs não acende ou acende errado | Confira o pino (P24 = GPIO4 é uma suposição), o GND em comum com a fonte de 5 V, a ordem das cores e se *Fita ligada* está marcado. Sem acender nada: o pad pode não ser o GPIO4, escolha outro pino na página. Piscadas ou cores aleatórias: fio de dados longo, falta do resistor de 330 Ω ou necessidade de um conversor de nível. |
-| No iPhone (Bluefy) a placa não aparece, a conexão falha ou os comandos não fazem nada | Use o app **Bluefy** (o Safari não tem Web Bluetooth). Se a lista vier vazia, toque em **Mostrar todos os dispositivos** e escolha a placa pelo nome. A página já cuida das diferenças do Bluefy: usa a escrita `writeValue` (ele não tem `writeValueWithResponse`), enfileira as operações, limita os pacotes a ~178 bytes, tenta conectar 3 vezes e traz SHA-256/HMAC próprios caso `crypto.subtle` não exista. Se aparecer erro, o texto dele fica na tela de conexão. |
+| No iPhone (Bluefy) a placa não aparece, a conexão falha ou os comandos não fazem nada | Use o app **Bluefy** (o Safari não tem Web Bluetooth). Se a lista vier vazia, toque em **Mostrar todos os dispositivos** e escolha a placa pelo nome. A página já cuida das diferenças do Bluefy: usa a escrita `writeValue` (ele não tem `writeValueWithResponse`), enfileira as operações, limita os pacotes a ~178 bytes, tenta conectar 3 vezes e traz SHA-256/HMAC próprios caso `crypto.subtle` não exista. Se algo falhar, a página explica em português o que fazer; se ela nem conseguir iniciar, aparece um aviso com uma seção recolhida *Detalhes técnicos*, que ajuda a diagnosticar o problema. |
 | Esqueci a senha | Defina `RESET_AUTH_ON_BOOT 1`, grave, entre com o login de fábrica, troque a senha e volte para 0. |
 
-**"O TikTok respondeu, mas sem o número" / "bloqueou ou pediu verificação".** O TikTok reconhece clientes que não são navegadores e pode limitar o seu IP. Diminuir o intervalo não ajuda: ele limita pedidos por hora. O monitor serial (115200, com os fios DTR/RTS **removidos**) mostra em cada tentativa o código, os bytes lidos e o início da resposta (linhas `FETCH ...`); cole-as num issue para investigar. A saída estável é a **URL personalizada**: aponte para um serviço seu (ou de terceiros, respeitando os termos dele) que devolva JSON como `{"followerCount":12345}` e informe o nome do campo na página.
+**"O TikTok respondeu, mas sem o número de seguidores" / "O TikTok pediu uma verificação anti-robô".** O TikTok reconhece clientes que não são navegadores e pode limitar o seu IP. Pedidos frequentes demais pioram o bloqueio: **aumente** o intervalo de atualização, pois ele limita pedidos por hora. O monitor serial (115200, com os fios DTR/RTS **removidos**) mostra em cada tentativa o código, os bytes lidos e o início da resposta (linhas `FETCH ...`); cole-as num issue para investigar. A saída estável é a **URL personalizada**: aponte para um serviço seu (ou de terceiros, respeitando os termos dele) que devolva JSON como `{"followerCount":12345}` e informe o nome do campo na página.
 
 **O Bluetooth cai ou some depois de ligar o Wi-Fi.** O firmware reduz a potência do Wi-Fi, liga a economia de energia dele, usa timeout de 10 s na conexão BLE, faz buscas de rede mais curtas e refaz o anúncio Bluetooth se ele parar. Se ainda acontecer, abra o monitor serial a 115200 e leia a linha "Ultimo reinicio" e as mensagens `BLE:` / `WiFi:`: *brownout* indica fonte fraca; *panic*, erro de programa (mande o texto). Defina `DEBUG_SERIAL 0` para silenciar.
 
@@ -192,6 +196,7 @@ Serviço `7a3c0000-5e1d-4b8a-9c2f-6d4e8b1a30f5`; características:
 - **OTA:** `nonce`, depois `ota s=<bytes>&h=<sha256>&r=HMAC(K,"ota|"+nonce+"|"+s+"|"+h)`; a placa responde `ready` (tamanho do pedaço, janela de 16 KB); a página envia pedaços na característica OTA e espera os `ack` a cada 16 KB; o fim é `done` ou `err`.
 - **Animações:** `vid s=<espaço>&n=<bytes>&f=<quadros>&r=<fps>` → `ready`; pedaços na característica VID com `ack` a cada 16 KB; fim `done` / `err`. Arquivo `.tkv`: `TKV1`, quadros (u16 LE), fps (u8), 0; depois, por quadro, tamanho (u32 LE) + JPEG baseline 240×240.
 - **Status (`stat`):** inclui o último erro (`err`: 1 sem Wi-Fi, 2 sem usuário/URL, 3 rede/TLS, 4 HTTP, 5 sem o número, 6 pouca memória, 7 bloqueio/verificação), o código HTTP, os bytes lidos (`lb`), a origem do número (`ls`) e se ele veio da memória (`ca`).
+- **Diamantes:** `dia v=<valor>&s0=&s1=&alt=&ic=&uc=&col=&gl=&cel=&ms=&lb=<rótulo em hex>` (`s0`/`s1`: 0 seguidores, 1 Diamantes, 2 alterna). A resposta é o evento `{"t":"dia",…}`, também enviado em `all`. Gravado na flash (namespace `tkdia`).
 - Textos são enviados em hexadecimal; cores como `rrggbb`.
 
 ## Estrutura
@@ -216,6 +221,8 @@ README.md, LICENSE
 | Animações: conversão de GIF e WebM no Chrome, envio em pedaços, arquivo `.tkv` lido pela lógica do player do firmware (compilada no PC): 15 fps, loop, quadros JPEG baseline | OK |
 | Efeitos da fita de LEDs: a mesma conta no firmware (C++, compilada no PC) e na página (JavaScript), comparadas em milhares de pixels | resultados idênticos |
 | Aba *LEDs* da página em modo demonstração (efeitos, ajustes, testes de comemoração) e em celular de 360 px | OK |
+| Telas independentes **na placa real** (CS do display 2 no pad P20 / GPIO13) | OK |
+| Mensagens de erro e painel de situação da página (erros simulados do Bluetooth e todos os erros de leitura) e atualização dos nomes dos espaços de imagem/animação após o envio | OK |
 | Aba *Diamantes* da página em modo demonstração (valor, somas rápidas, escolha por tela, alternância na prévia, rótulo, cor, meta, LED) e em celular de 360 px | OK |
 | Valor e ajustes de Diamantes: validação, JSON e limites do firmware (trecho compilado no PC) | OK |
 | Exibição de Diamantes, alternância e comemoração de LED **na placa real** | ainda não verificado |
