@@ -42,7 +42,7 @@ O firmware é **um único arquivo `.ino`**; a página de controle é um único `
 - A fita de LEDs também **comemora** quando os Diamantes sobem (com marco configurável).
 
 **Fita de LEDs endereçável (opcional)**
-- Suporte a fita WS2812B/NeoPixel no pad **P24** (supostamente o GPIO4; o pino é configurável), com quantidade de LEDs (até 200), ordem das cores e brilho máximo ajustáveis pela página (aba *LEDs*).
+- Suporte a fita WS2812B/NeoPixel no pad **P24** (GPIO4; o pino é configurável), com quantidade de LEDs (até 200), ordem das cores e brilho máximo ajustáveis pela página (aba *LEDs*).
 - Efeitos: **TikTok** (ciano e rosa fluindo), **barra de meta de seguidores**, arco-íris, cometa, respiração, cintilar, cor fixa. Velocidade, cores, sentido e meta configuráveis, com prévia animada na página.
 - **Comemoração:** quando o número de seguidores sobe, a fita solta faíscas ciano, rosa e brancas; ao passar de um marco (por padrão, a cada 1000 seguidores), a festa é maior e mais longa. Botões de teste na página.
 
@@ -82,22 +82,23 @@ Placa `LL-CARDIS-M V1.1` com ESP32-D0WD-V3 (16 MB de flash, 8 MB de PSRAM) e dis
 
 | Fita | Placa / fonte |
 |---|---|
-| DIN (dados) | pad **P24** (supostamente o GPIO4, confirme com o multímetro; ou outro GPIO livre escolhido na página) |
+| DIN (dados) | pad **P24** (= GPIO4, confirmado com multímetro; ou outro GPIO livre escolhido na página) |
 | GND | GND da placa **e** da fonte de 5 V |
 | 5V | fonte de 5 V **própria** da fita (não use o regulador da placa) |
 
 - Corrente: no pior caso, cada LED puxa cerca de 60 mA (branco total). A página calcula o consumo conforme a quantidade e o brilho; **o brilho padrão é baixo (24%)** de propósito.
 - Coloque um capacitor de 1000 µF na entrada da fita e um resistor de 330 Ω no fio de dados. O sinal de 3,3 V costuma funcionar com fio curto; se houver falhas, use um conversor de nível (74HCT125).
 - A placa já tem alimentação fraca em alguns casos (oscilação de brilho, reinício): a fita **não** deve ser alimentada por ela.
-- Se as cores saírem trocadas, mude a *ordem das cores* na página (a maioria das WS2812B é GRB).
+- Se as cores saírem trocadas, mude a *ordem das cores* na página (a maioria das WS2812B é GRB; a fita WS2811 de 12 V testada é BGR).
+- Fitas de 12 V (WS2811) funcionam: alimente a fita com a fonte de 12 V dela (GND em comum com a placa) e ligue o fio de dados na ponta de **entrada**. O sinal de 3,3 V da placa acionou a fita testada sem conversor de nível. Nessas fitas cada chip controla um grupo de 3 LEDs, então a *quantidade* na página é o número de grupos.
 - O sinal é gerado pelo periférico RMT do ESP32 (sem ocupar o processador), na tarefa `led` do núcleo 0.
 - **Pinos permitidos na página:** GPIO4, 5, 13, 18, 19, 21, 22, 23, 25, 32 e 33. Ficam de fora, de propósito, o GPIO16 e o GPIO17 (**PSRAM**: usá-los trava a placa), os dos displays, os da flash (6–11), o GPIO12 e os de boot/serial.
 
 ### Ligações (telas independentes)
 
-De fábrica **todos os pinos dos dois conectores estão em paralelo**, então os dois displays mostram a mesma imagem. Para telas diferentes, levante/isole o fio **CS** de um dos conectores e ligue-o a um GPIO livre (o pad **P20**, que se supõe ser o GPIO13, ou o P24, supostamente GPIO4). **Testado:** com o CS do display 2 no pad P20 (GPIO13), as duas telas funcionam de forma independente.
+De fábrica **todos os pinos dos dois conectores estão em paralelo**, então os dois displays mostram a mesma imagem. Para telas diferentes, levante/isole o fio **CS** de um dos conectores e ligue-o a um GPIO livre (o pad **P20** = GPIO13, ou o pad **P24** = GPIO4; os dois foram confirmados com multímetro). **Testado:** com o CS do display 2 no pad P20 (GPIO13), as duas telas funcionam de forma independente.
 
-**Confirme com o multímetro**, medindo a continuidade do pad até o pino do chip (GPIO13 = pino 20, GPIO4 = pino 24 do QFN48). Depois escolha o pino na aba *Dispositivo* (a placa reinicia). Nunca deixe o GPIO12 em nível alto na inicialização.
+**Correspondência confirmada com multímetro** (continuidade do pad até o pino do chip): P20 = GPIO13 (pino 20 do QFN48) e P24 = GPIO4 (pino 24). Para usar um deles, escolha o pino na aba *Dispositivo* (a placa reinicia). Nunca deixe o GPIO12 em nível alto na inicialização.
 
 ## Instalação
 
@@ -174,7 +175,7 @@ Pela página: tudo o que está em [Funcionalidades](#funcionalidades) (o valor d
 | Fica pedindo login mesmo com "Manter conectado" | O navegador não reabre o Bluetooth sozinho: toque em Conectar e escolha a placa; o login entra sem senha. "Sair" e a troca de senha apagam o login salvo. |
 | O brilho do display oscila ("flicker") depois de conectar ao Wi-Fi | O rádio Wi-Fi puxa corrente em rajadas e a alimentação da placa oscila. Na aba *Dispositivo*, em **Energia do Wi-Fi**, teste *Desligar o Wi-Fi entre as leituras* (o Wi-Fi só liga na hora de buscar o número) e, depois, *Rádio sempre ligado* (corrente constante). Se persistir, o conserto é de hardware: um capacitor de 100–470 µF perto do regulador/ESP32 ou uma fonte melhor. |
 | A placa reinicia sozinha alguns segundos depois de começar uma animação | Abra o monitor serial (115200, fios DTR/RTS removidos) e leia a linha "Ultimo reinicio" depois da queda: *brownout* = alimentação fraca; *panic* = erro de programa (cole o texto que vem junto); *watchdog* = travamento. Enquanto a animação toca, o log escreve a cada 2 s a linha `VID ...` (memória livre, pilha, tempo por quadro). No início do `.ino` há três chaves de teste: `CPU_MHZ` (160 consome menos), `BROWNOUT_DETECTOR` (0 desliga o detector, só para teste) e `LOOP_STACK_BYTES`. |
-| A fita de LEDs não acende ou acende errado | Confira o pino (P24 = GPIO4 é uma suposição), o GND em comum com a fonte de 5 V, a ordem das cores e se *Fita ligada* está marcado. Sem acender nada: confira primeiro o **sentido da fita**. O fio de dados vai na ponta de ENTRADA (a seta impressa na fita aponta para dentro dela); ligado na ponta final, ela não acende. Depois confira 12 V/5 V da fonte da fita, o GND em comum e o resistor de 330 Ω. Só então desconfie do pino: meça a continuidade do pad até o pino do chip (veja *Hardware*) e só escolha na página um pino que esteja mesmo ligado à fita. Cores trocadas: mude a *Ordem das cores* na aba LEDs (a fita testada, uma WS2811 de 12 V, é **BGR**). **Não vá testando pinos ao acaso:** cada pino escolhido passa a emitir o sinal da fita na hora. Piscadas ou cores aleatórias: fio de dados longo, falta do resistor de 330 Ω ou necessidade de um conversor de nível. |
+| A fita de LEDs não acende ou acende errado | Confira o GND em comum com a fonte de 5 V, a ordem das cores e se *Fita ligada* está marcado. Sem acender nada: confira primeiro o **sentido da fita**. O fio de dados vai na ponta de ENTRADA (a seta impressa na fita aponta para dentro dela); ligado na ponta final, ela não acende. Depois confira 12 V/5 V da fonte da fita, o GND em comum e o resistor de 330 Ω. Só então desconfie do pino: o pad P24 é o GPIO4; se você usar outro pad, escolha na página exatamente o pino ligado à fita. Cores trocadas: mude a *Ordem das cores* na aba LEDs (a fita testada, uma WS2811 de 12 V, é **BGR**). **Não vá testando pinos ao acaso:** cada pino escolhido passa a emitir o sinal da fita na hora. Piscadas ou cores aleatórias: fio de dados longo, falta do resistor de 330 Ω ou necessidade de um conversor de nível. |
 | No iPhone (Bluefy) a placa não aparece, a conexão falha ou os comandos não fazem nada | Use o app **Bluefy** (o Safari não tem Web Bluetooth). Se a lista vier vazia, toque em **Mostrar todos os dispositivos** e escolha a placa pelo nome. A página já cuida das diferenças do Bluefy: usa a escrita `writeValue` (ele não tem `writeValueWithResponse`), enfileira as operações, limita os pacotes a ~178 bytes, tenta conectar 3 vezes e traz SHA-256/HMAC próprios caso `crypto.subtle` não exista. Se algo falhar, a página explica em português o que fazer; se ela nem conseguir iniciar, aparece um aviso com uma seção recolhida *Detalhes técnicos*, que ajuda a diagnosticar o problema. |
 | A placa reinicia sozinha, desconecta do celular toda hora ou não atualiza o número | Abra a aba **Dispositivo → Diagnóstico da placa** (versão 1.3.2): ela mostra os últimos reinícios e **o motivo de cada um** (queda de tensão, erro de programa, travamento), a memória livre, o PSRAM e a flash. **Queda de tensão:** fonte fraca ou cabo ruim (use 5 V / 2 A, cabo curto, teste sem a fita de LED). **PSRAM “não encontrada” ou flash menor que 16 MB:** opção esquecida na IDE (*PSRAM: Enabled*, *Flash Size: 16MB*) e a placa fica instável; ajuste e grave de novo (a placa mostra “PSRAM DESLIGADA” na tela quando isso acontece). **Erro de programa ou travamento:** abra o Monitor Serial (115200) e guarde as linhas `Guru Meditation` / `Backtrace`. A cada 30 s o firmware escreve na serial uma linha `MEM …` com memória e pilhas. **Número que não atualiza:** a aba *Perfil → Situação* diz em frases simples onde está o problema; `memória` baixa é adiada e repetida em 20 s, e quando o TikTok barra a placa (verificação anti-robô) ela espera 5 min antes de tentar de novo, para não piorar o bloqueio. |
 | A placa entrou em reinício infinito depois de eu escolher um pino da fita (e sumiu do Bluetooth) | Os pinos **GPIO16 e GPIO17** são o CS e o clock da PSRAM externa; usá-los como saída trava a placa. A partir da versão 1.3.1 eles não aparecem mais na lista, e a placa se protege: um pino gravado que hoje não é permitido, ou um reinício nos 10 s seguintes à troca de pino, desliga a fita na partida e a página avisa. **Para recuperar uma placa que já está em reinício:** grave o firmware novo por cabo (a configuração é mantida e o pino ruim é descartado na partida). Se ainda assim ela não subir, grave uma vez com *Tools → Erase All Flash Before Sketch Upload → Enabled* (apaga tudo: Wi-Fi, senha, telas, imagens e animações; volta ao login `admin` / `mudar123`) e depois volte a opção para *Disabled*. |
@@ -230,13 +231,13 @@ README.md, LICENSE
 | Mensagens de erro e painel de situação da página (erros simulados do Bluetooth e todos os erros de leitura) e atualização dos nomes dos espaços de imagem/animação após o envio | OK |
 | Aba *Diamantes* da página em modo demonstração (valor, somas rápidas, escolha por tela, alternância na prévia, rótulo, cor, meta, LED) e em celular de 360 px | OK |
 | Valor e ajustes de Diamantes: validação, JSON e limites do firmware (trecho compilado no PC) | OK |
-| Exibição de Diamantes, alternância e comemoração de LED **na placa real** | ainda não verificado |
-| Fita de LEDs **na placa real** (sinal RMT, pino P24 = GPIO4 confirmado com multímetro, fita WS2811 de 12 V com ordem BGR) | acende (testado pelo autor); comemoração ainda não verificada |
+| Exibição de Diamantes, alternância e comemoração de LED **na placa real** | OK |
+| Fita de LEDs **na placa real** (sinal RMT, pino P24 = GPIO4 confirmado com multímetro, fita WS2811 de 12 V com ordem BGR) | OK (acende, cores e comemoração testados) |
 | Proteção dos pinos da fita (GPIO16/17 fora da lista, limpeza do pino salvo e trava contra reinício) e painel *Diagnóstico da placa* (motivos de reinício, memória) | página em modo demonstração: OK · firmware **não compilado nem testado na placa** |
 | Firmware 1.3.2 (registro de reinícios na RTC, verificação de PSRAM, pedido ao TikTok mais enxuto, tarefa dos LEDs com pilha de 6 KB) | trecho do registro testado no PC; o resto **não compilado nem testado na placa** |
 | Caminho do Bluefy simulado no Chrome (sem `writeValueWithResponse` e sem `crypto.subtle`): lista de dispositivos, nova tentativa após falha, login e “Mostrar todos” | OK |
 | SHA-256/HMAC em JavaScript puro comparados com o OpenSSL (tamanhos de 0 a 100 000 bytes) | resultados idênticos |
-| Funcionamento **no Bluefy real** (iPhone) | ainda não verificado |
+| Funcionamento **no Bluefy real** (iPhone) | OK |
 | Página em celular de 360 px de largura (sem rolagem horizontal em nenhuma aba) | OK |
 | Envio de animação e OTA **pela placa real** (gravação em arquivo, `Update`, SHA-256) | ainda não verificado separadamente |
 
