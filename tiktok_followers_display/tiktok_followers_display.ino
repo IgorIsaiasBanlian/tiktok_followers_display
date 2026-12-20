@@ -4,7 +4,7 @@
   Bluetooth LE a partir de uma página Web (Web Bluetooth) hospedada, por exemplo, no GitHub Pages.
   O ESP32 usa o Wi-Fi só para buscar o número de seguidores; toda a configuração é feita por Bluetooth.
 
-  O que o programa faz (versão 1.3.1):
+  O que o programa faz (versão 1.3.2):
     - mostra seguidores (lidos do TikTok), Diamantes (digitados na página) ou os dois alternando, em cada display;
     - personalização completa de cada tela (fontes, cores, fundo, imagens, animações GIF/vídeo, ícones, anéis, meta);
     - fita de LEDs endereçável (WS2812B / NeoPixel) com efeitos e comemoração quando os números sobem;
@@ -117,7 +117,7 @@ struct LedFxParams;
 #else
 #define DLOG(...) ((void)0)
 #endif
-#define FW_VERSION        "1.3.1"
+#define FW_VERSION        "1.3.2"
 #define PROTOCOL_VERSION  1
 
 // ----- Pinos dos displays (placa LL-CARDIS-M V1.1) -----
@@ -696,6 +696,35 @@ static void fmtNumber(uint32_t v, uint8_t num, uint8_t cmp, char* out, size_t ca
 }
 // ===== FMT_END =====
 
+// ---------------------------- Registro dos reinícios (sobrevive a reinícios, não à falta de energia) ----------------------------
+// Fica na memória RTC: a cada partida guarda POR QUE a placa reiniciou, por quanto tempo ela tinha ficado ligada e o menor valor
+// de memória livre daquela vez. A página mostra isso na aba Dispositivo (assim dá para saber a causa sem cabo serial).
+#define RST_HIST 6
+#define RST_MAGIC 0x54B0D15Au
+struct RstLog { uint32_t magic, boots; uint8_t n, rr[RST_HIST]; uint32_t up[RST_HIST], minh[RST_HIST], curUp, curMin; };
+RTC_NOINIT_ATTR static RstLog rstLog;
+static void rstLogBoot() {
+  uint8_t reason = (uint8_t)esp_reset_reason();
+  uint32_t pUp = 0, pMin = 0;
+  if (rstLog.magic != RST_MAGIC || rstLog.n > RST_HIST) { memset(&rstLog, 0, sizeof rstLog); rstLog.magic = RST_MAGIC; }
+  else { pUp = rstLog.curUp; pMin = rstLog.curMin; }
+  for (int i = RST_HIST - 1; i > 0; i--) { rstLog.rr[i] = rstLog.rr[i - 1]; rstLog.up[i] = rstLog.up[i - 1]; rstLog.minh[i] = rstLog.minh[i - 1]; }
+  rstLog.rr[0] = reason; rstLog.up[0] = pUp; rstLog.minh[0] = pMin;     // up/minh: da execução ANTERIOR (a que terminou neste reinício)
+  if (rstLog.n < RST_HIST) rstLog.n++;
+  rstLog.boots++;
+  rstLog.curUp = 0; rstLog.curMin = 0;
+}
+static String rstLogJson() {
+  String j = "[";
+  for (int i = 0; i < rstLog.n && i < RST_HIST; i++) {
+    if (i) j += ",";
+    j += "[" + String((unsigned)rstLog.rr[i]) + "," + String((unsigned long)rstLog.up[i]) + "," + String((unsigned long)rstLog.minh[i]) + "]";
+  }
+  return j + "]";
+}
+static TaskHandle_t hNet = nullptr, hLed = nullptr;
+static uint32_t stackLeft(TaskHandle_t h) { return h ? (uint32_t)uxTaskGetStackHighWaterMark(h) : 0; }   // no ESP-IDF já vem em bytes
+
 // ---------------------------- Estado da rede / dados ----------------------------
 static SemaphoreHandle_t cfgMux;
 static char     wifiSsid[33] = "";
@@ -777,7 +806,10 @@ static volatile uint8_t  lastSrcIdx = 0;      // de onde veio o último número:
 // Uma tentativa em um endereço. Devolve 0 (achou), 3 rede/TLS, 4 erro HTTP, 5 a página veio sem o número,
 // 6 pouca memória, 7 parece uma página de bloqueio/verificação anti-robô.
 static int fetchOne(const String& full, const char* key, uint32_t& valueOut, int& httpOut, uint32_t& bytesOut) {
-  if (ESP.getFreeHeap() < 60000) return 6;
+  // O TLS precisa de blocos GRANDES e seguidos de memória interna (2 buffers de ~16 KB). Olhar só o total engana: com a memória
+  // fragmentada o total passa e a conexão falha. Por isso confere também o maior bloco.
+  uint32_t freeNow = ESP.getFreeHeap(), bigNow = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+  if (freeNow < 48000 || bigNow < 20000) { DLOG("FETCH adiado: memoria interna livre=%u maior_bloco=%u (precisa de 48000 e 20000)\n", (unsigned)freeNow, (unsigned)bigNow); return 6; }
   WiFiClientSecure sec;
   WiFiClient plain;
   HTTPClient http;
@@ -790,17 +822,20 @@ static int fetchOne(const String& full, const char* key, uint32_t& valueOut, int
   http.setRedirectLimit(3);
   bool began = https ? http.begin(sec, full) : http.begin(plain, full);
   if (!began) return 3;
-  http.addHeader("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,application/json;q=0.8,*/*;q=0.7");
+  // Pedido enxuto, como na versão 1.0 (que lia a página sem problemas). Os cabeçalhos "Sec-Fetch-*" que existiam aqui diziam ser um
+  // navegador completo, mas sem o resto de um navegador de verdade: isso só chama a atenção do anti-robô do TikTok.
+  http.addHeader("Accept", "text/html,application/json,*/*;q=0.8");
   http.addHeader("Accept-Language", "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7");
   http.addHeader("Accept-Encoding", "identity");
-  http.addHeader("Upgrade-Insecure-Requests", "1");
-  http.addHeader("Sec-Fetch-Dest", "document");
-  http.addHeader("Sec-Fetch-Mode", "navigate");
-  http.addHeader("Sec-Fetch-Site", "none");
-  http.addHeader("Sec-Fetch-User", "?1");
   int code = http.GET();
   httpOut = code;
-  if (code <= 0) { http.end(); return 3; }
+  if (code <= 0) {
+    char te[80] = "";
+    if (https) sec.lastError(te, sizeof te);
+    DLOG("FETCH falhou: %s | TLS: %s | heap=%u maior=%u min=%u wifi_rssi=%d\n", HTTPClient::errorToString(code).c_str(), te, (unsigned)ESP.getFreeHeap(),
+         (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL), (unsigned)ESP.getMinFreeHeap(), (int)WiFi.RSSI());
+    http.end(); return 3;
+  }
   if (code != 200) { http.end(); return 4; }
   static FollowScan scan;
   scan.begin(key);
@@ -845,6 +880,7 @@ static int doFetch() {
     uint32_t v = 0, bytes = 0;
     int hc = 0;
     int r = fetchOne(urls[i], key, v, hc, bytes);
+    if (r == 3) { vTaskDelay(pdMS_TO_TICKS(3000)); r = fetchOne(urls[i], key, v, hc, bytes); }    // falha de rede/TLS: uma segunda tentativa rápida (muitas vezes é só um soluço do Wi-Fi)
     lastHttp = hc; lastBytes = bytes;
     DLOG("FETCH %s -> codigo %d (http %d, %u bytes)\n", urls[i].c_str(), r, hc, (unsigned)bytes);
     if (r == 0) {
@@ -939,6 +975,8 @@ static void netTask(void*) {
         didFetch = true;
         uint32_t wait = iv * 1000UL;
         if (r != 0 && wait > 60000UL) wait = 60000UL;   // falhou: tenta de novo mais cedo (sem exagero: o TikTok limita pedidos por hora)
+        if (r == 7 && wait < 300000UL) wait = 300000UL; // o TikTok barrou: insistir a cada minuto só piora o bloqueio, então espera 5 min
+        if (r == 6) wait = 20000UL;                     // faltou memória: não é culpa da rede, tenta de novo logo
         nextFetchAt = millis() + wait;
       }
     } else if (fetchNow && src == 2) {
@@ -1438,7 +1476,7 @@ static NimBLECharacteristic* chEvt = nullptr;
 static String                bleName = BLE_NAME;
 
 enum { Q_CONNECT = 0, Q_DISCONNECT = 1, Q_COMMAND = 2 };
-struct BleEvent { uint8_t type; uint16_t handle; char* data; };
+struct BleEvent { uint8_t type; uint16_t handle; char* data; int16_t arg; };
 static QueueHandle_t bleQueue = nullptr;
 
 static BleClient* clientByHandle(uint16_t h) {
@@ -1560,6 +1598,10 @@ static String statJson() {
   j += ",\"err\":" + String((int)lastErr) + ",\"http\":" + String((int)lastHttp) + ",\"lb\":" + String((unsigned long)lastBytes) + ",\"ls\":" + String((int)lastSrcIdx) + ",\"ca\":" + String(follCached ? 1 : 0);
   j += ",\"ok\":" + String((unsigned long)fetchOk) + ",\"fail\":" + String((unsigned long)fetchFail);
   j += ",\"heap\":" + String((unsigned long)ESP.getFreeHeap()) + ",\"psram\":" + String((unsigned long)ESP.getFreePsram());
+  j += ",\"hl\":" + String((unsigned long)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)) + ",\"hm\":" + String((unsigned long)ESP.getMinFreeHeap());
+  j += ",\"pt\":" + String((unsigned long)ESP.getPsramSize()) + ",\"fm\":" + String((unsigned long)(ESP.getFlashChipSize() / 1048576UL));
+  j += ",\"sk\":[" + String((unsigned long)uxTaskGetStackHighWaterMark(NULL)) + "," + String((unsigned long)stackLeft(hNet)) + "," + String((unsigned long)stackLeft(hLed)) + "]";
+  j += ",\"nb\":" + String((unsigned long)rstLog.boots) + ",\"rs\":" + rstLogJson();
   j += ",\"up\":" + String((unsigned long)(millis() / 1000UL)) + ",\"im\":[";
   for (int s = 1; s <= NUM_SLOTS; s++) { if (s > 1) j += ","; j += "[" + String(imgs[s].w) + "," + String(imgs[s].h) + "]"; }
   j += "],\"vd\":[";
@@ -2267,19 +2309,17 @@ static void handleCommand(BleClient& c, const String& line) {
 }
 
 // ----- Avisos do NimBLE (rodam na tarefa do Bluetooth): vão para uma fila e são tratados no loop() -----
-static void queueEvent(uint8_t type, uint16_t handle, char* data) {
-  BleEvent e = {type, handle, data};
+static void queueEvent(uint8_t type, uint16_t handle, char* data, int16_t arg = 0) {
+  BleEvent e = {type, handle, data, arg};
   if (xQueueSend(bleQueue, &e, pdMS_TO_TICKS(50)) != pdTRUE && data) free(data);
 }
 class ServerCb : public NimBLEServerCallbacks {
   void onConnect(NimBLEServer* s, NimBLEConnInfo& info) override {
     s->updateConnParams(info.getConnHandle(), BLE_CONN_MIN_INTERVAL, BLE_CONN_MAX_INTERVAL, 0, BLE_SUP_TIMEOUT);
-    DLOG("BLE: conectou (handle %u)\n", info.getConnHandle());
     queueEvent(Q_CONNECT, info.getConnHandle(), nullptr);
   }
   void onDisconnect(NimBLEServer*, NimBLEConnInfo& info, int reason) override {
-    DLOG("BLE: desconectou (handle %u, motivo %d) wifi=%d heap=%u\n", info.getConnHandle(), reason, (int)wifiSt, (unsigned)ESP.getFreeHeap());
-    queueEvent(Q_DISCONNECT, info.getConnHandle(), nullptr);
+    queueEvent(Q_DISCONNECT, info.getConnHandle(), nullptr, (int16_t)reason);   // o texto do log sai no loop(): a tarefa do Bluetooth tem pilha pequena
   }
 };
 class CmdCb : public NimBLECharacteristicCallbacks {
@@ -2352,10 +2392,12 @@ static void bleTick() {
   while (budget-- > 0 && xQueueReceive(bleQueue, &e, 0) == pdTRUE) {
     BleClient* c = clientByHandle(e.handle);
     if (e.type == Q_CONNECT) {
+      DLOG("BLE: conectou (handle %u)\n", (unsigned)e.handle);
       if (!c) for (int i = 0; i < BLE_MAX_CLIENTS; i++) if (!clients[i].used) { c = &clients[i]; break; }
       if (!c) { bleServer->disconnect(e.handle); continue; }
       c->authed = false; c->nonce[0] = 0; c->handle = e.handle; c->since = millis(); c->used = true;
     } else if (e.type == Q_DISCONNECT) {
+      DLOG("BLE: desconectou (handle %u, motivo %d) wifi=%d heap=%u\n", (unsigned)e.handle, (int)e.arg, (int)wifiSt, (unsigned)ESP.getFreeHeap());
       if (c) dropClient(*c);
     } else {
       if (c) handleCommand(*c, String(e.data));
@@ -2525,12 +2567,15 @@ void setup() {
   delay(50);
   DLOG("\n=== TikTok Followers Display %s ===\nUltimo reinicio: %s\n", FW_VERSION, resetReasonText());
 #endif
+  rstLogBoot();
 #if BROWNOUT_DETECTOR == 0
   WRITE_PERI_REG(RTC_CNTL_BROWN_OUT_REG, 0);
 #endif
 #if CPU_MHZ != 240
   setCpuFrequencyMhz(CPU_MHZ);
 #endif
+  DLOG("Pacote ESP32: %s | PSRAM: %u bytes | Flash: %u MB | Heap livre: %u | Maior bloco: %u | Nucleo %d MHz\n", ESP.getSdkVersion(), (unsigned)ESP.getPsramSize(),
+       (unsigned)(ESP.getFlashChipSize() / 1048576UL), (unsigned)ESP.getFreeHeap(), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL), (int)getCpuFrequencyMhz());
   cfgMux = xSemaphoreCreateMutex();
   cfgLoad();
   dispLoad(0);
@@ -2540,6 +2585,14 @@ void setup() {
   fsOk = LittleFS.begin(true);           // true: formata na 1ª vez. Falha se a partição de arquivos não existir
   if (fsOk) { for (int s = 1; s <= NUM_SLOTS; s++) imgLoad(s); for (int s = 1; s <= NUM_VIDS; s++) vidInfoLoad(s); }
   displaysInit();
+  if (!psramFound()) {                     // opção da IDE esquecida: sem PSRAM a imagem de 115 KB sai da memória interna e a placa fica instável
+    DLOG("ATENCAO: PSRAM NAO ENCONTRADA. Na IDE: Ferramentas > PSRAM > Enabled (QSPI), e grave de novo.\n");
+    lcdA.setFont(&lgfx::fonts::Font2); lcdA.setTextSize(1); lcdA.setTextDatum(lgfx::middle_center); lcdA.setTextColor(0xFFFFFFu);
+    lcdA.drawString("PSRAM DESLIGADA", 120, 100);
+    lcdA.drawString("IDE: Ferramentas >", 120, 125);
+    lcdA.drawString("PSRAM > Enabled", 120, 145);
+    delay(4000);
+  }
   lastLoad(cfg.user, cfg.src);             // mostra já o último número conhecido deste perfil
   currentTarget(shownTarget, shownHave);
   dispVal = (float)shownTarget;
@@ -2547,14 +2600,19 @@ void setup() {
   diaLoad();
   dVal = (float)dia.v;
   ledLoad();
-  xTaskCreatePinnedToCore(ledTask, "led", 4096, nullptr, 2, nullptr, 0);
-  xTaskCreatePinnedToCore(netTask, "net", 16384, nullptr, 1, nullptr, 0);   // o Wi-Fi começa a conectar já, enquanto o Bluetooth sobe
+  xTaskCreatePinnedToCore(ledTask, "led", 6144, nullptr, 2, &hLed, 0);   // 4096 era justo: rmtInit() e a gravação das preferências usam bastante pilha
+  xTaskCreatePinnedToCore(netTask, "net", 16384, nullptr, 1, &hNet, 0);   // o Wi-Fi começa a conectar já, enquanto o Bluetooth sobe
   authLoad();
   nameLoad();
   bleSetup();
 }
 
 void loop() {
+  {                                                  // uma vez por segundo: guarda na RTC há quanto tempo está ligada e o menor valor de memória livre
+    static uint32_t lr = 0;
+    uint32_t t = millis();
+    if (t - lr >= 1000) { lr = t; rstLog.curUp = t / 1000UL; rstLog.curMin = ESP.getMinFreeHeap(); }
+  }
   bleTick();
   upTick();
   otaTick();
@@ -2608,13 +2666,22 @@ void loop() {
   }
   vidTick(now);
 #if DEBUG_SERIAL
+  {                                                  // a cada 30 s, sempre: memória e pilhas (ajuda a achar vazamento ou falta de pilha)
+    static uint32_t l30 = 0;
+    if (now - l30 >= 30000UL) {
+      l30 = now;
+      DLOG("MEM t=%lus heap=%u min=%u maior=%u psram=%u pilha_livre(loop/net/led)=%u/%u/%u wifi=%d rssi=%d\n", (unsigned long)(now / 1000), (unsigned)ESP.getFreeHeap(),
+           (unsigned)ESP.getMinFreeHeap(), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL), (unsigned)ESP.getFreePsram(),
+           (unsigned)uxTaskGetStackHighWaterMark(NULL), (unsigned)stackLeft(hNet), (unsigned)stackLeft(hLed), (int)wifiSt, (int)(wifiSt == 3 ? WiFi.RSSI() : 0));
+    }
+  }
   {                                                  // enquanto uma animação toca, escreve a cada 2 s o estado da memória (acha vazamento e falta de pilha)
     static uint32_t lm = 0;
     if ((vp[0].slot || vp[1].slot) && now - lm >= 2000) {
       lm = now;
       DLOG("VID t=%lus heap=%u min=%u maior=%u psram=%u pilha_livre=%u quadros=%u falhas=%u media=%uus wifi=%d\n", (unsigned long)(now / 1000),
            (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap(), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
-           (unsigned)ESP.getFreePsram(), (unsigned)uxTaskGetStackHighWaterMark(NULL) * 4, (unsigned)jpgN, (unsigned)jpgFail,
+           (unsigned)ESP.getFreePsram(), (unsigned)uxTaskGetStackHighWaterMark(NULL), (unsigned)jpgN, (unsigned)jpgFail,
            (unsigned)(jpgN ? jpgUs / jpgN : 0), (int)wifiSt);
       jpgUs = 0; jpgN = 0;
     }
