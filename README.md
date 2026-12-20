@@ -111,7 +111,7 @@ De fábrica **todos os pinos dos dois conectores estão em paralelo**, então os
   - Não servem esquemas *No OTA* (Huge APP…) nem *FATFS*.
   - A tabela de partições só muda por gravação com cabo.
 - Se uma fonte não compilar, comente a linha dela na tabela `FONTS` e ajuste `NUM_FONTS`.
-- **Versão do pacote ESP32 (Boards Manager):** o firmware foi escrito e testado na série **3.x** (Arduino-ESP32 com ESP-IDF 5.x). O **4.0.0** (novembro de 2026) é uma troca de versão maior: usa o ESP-IDF 6.1, o Mbed TLS 4 e uma biblioteca de Bluetooth reescrita, e <u>não foi testado</u> com este projeto. Se a placa ficar instável, volte para a última 3.x (por exemplo a 3.3.13). Se na sua instalação a 3.x estourar a IRAM na compilação, instale a mesma versão que já funcionava em outro computador.
+- **Versão do pacote ESP32 (Boards Manager):** use o **esp32 (Espressif) 4.0.0**, a versão com que o projeto foi desenvolvido e testado. Com a 3.3.13 o código **não compila** (dá erros de compilação), então não use a série 3.x. Como o pacote 4.0.0 não aparece na lista padrão da Arduino IDE, adicione em *Arquivo → Preferências → URLs adicionais* o endereço `https://espressif.github.io/arduino-esp32/package_esp32_index.json` e instale a 4.0.0 em *Gerenciador de Placas*.
 - **Caminho sem espaços (Windows):** se o nome da sua pasta de usuário tiver espaço, a compilação pode falhar com `'C:\Users\Nome' não é reconhecido como um comando`. Mova o projeto para `C:\Arduino\…` e aponte os dados da IDE para `C:\Arduino15` no arquivo `.arduinoIDE\arduino-cli.yaml`.
 
 ### 2. Gravação na placa original
