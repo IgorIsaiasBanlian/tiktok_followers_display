@@ -91,7 +91,8 @@ Placa `LL-CARDIS-M V1.1` com ESP32-D0WD-V3 (16 MB de flash, 8 MB de PSRAM) e dis
 - A placa já tem alimentação fraca em alguns casos (oscilação de brilho, reinício): a fita **não** deve ser alimentada por ela.
 - Se as cores saírem trocadas, mude a *ordem das cores* na página (a maioria das WS2812B é GRB; a fita WS2811 de 12 V testada é BGR).
 - Fitas de 12 V (WS2811) funcionam: alimente a fita com a fonte de 12 V dela (GND em comum com a placa) e ligue o fio de dados na ponta de **entrada**. O sinal de 3,3 V da placa acionou a fita testada sem conversor de nível. Nessas fitas cada chip controla um grupo de 3 LEDs, então a *quantidade* na página é o número de grupos.
-- O sinal é gerado pelo periférico RMT do ESP32 (sem ocupar o processador), na tarefa `led` do núcleo 0.
+- O sinal sai pelo **SPI2 com DMA** (versão 1.3.3): cada bit do LED vira 3 bits do SPI a 2,4 MHz, e o DMA entrega os bytes sozinho, sem depender de interrupções no instante certo. Assim o Wi-Fi e o Bluetooth não deformam o sinal (o método antigo, RMT, “borrava” fitas com dezenas de LEDs). Se o SPI não abrir, o firmware usa o RMT como reserva (`LED_USE_SPI` no começo da seção da fita). Roda na tarefa `led` do núcleo 0.
+- **Quantidade de LEDs menor que a fita:** os LEDs além da quantidade configurada são **apagados** (ao ligar, ao diminuir a quantidade e ao desligar a fita), então dá para testar com poucos LEDs numa fita comprida.
 - **Pinos permitidos na página:** GPIO4, 5, 13, 18, 19, 21, 22, 23, 25, 32 e 33. Ficam de fora, de propósito, o GPIO16 e o GPIO17 (**PSRAM**: usá-los trava a placa), os dos displays, os da flash (6–11), o GPIO12 e os de boot/serial.
 
 ### Ligações (telas independentes)
@@ -233,6 +234,7 @@ README.md, LICENSE
 | Valor e ajustes de Diamantes: validação, JSON e limites do firmware (trecho compilado no PC) | OK |
 | Exibição de Diamantes, alternância e comemoração de LED **na placa real** | OK |
 | Fita de LEDs **na placa real** (sinal RMT, pino P24 = GPIO4 confirmado com multímetro, fita WS2811 de 12 V com ordem BGR) | OK (acende, cores e comemoração testados) |
+| Saída da fita por SPI+DMA, apagar LEDs além da quantidade e buffers de envio na PSRAM (versão 1.3.3) | codificação dos bits testada no PC (milhares de quadros, decodificada de volta); **não compilado nem testado na placa** |
 | Proteção dos pinos da fita (GPIO16/17 fora da lista, limpeza do pino salvo e trava contra reinício) e painel *Diagnóstico da placa* (motivos de reinício, memória) | página em modo demonstração: OK · firmware **não compilado nem testado na placa** |
 | Firmware 1.3.2 (registro de reinícios na RTC, verificação de PSRAM, pedido ao TikTok mais enxuto, tarefa dos LEDs com pilha de 6 KB) | trecho do registro testado no PC; o resto **não compilado nem testado na placa** |
 | Caminho do Bluefy simulado no Chrome (sem `writeValueWithResponse` e sem `crypto.subtle`): lista de dispositivos, nova tentativa após falha, login e “Mostrar todos” | OK |

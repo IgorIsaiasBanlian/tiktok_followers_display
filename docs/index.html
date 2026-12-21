@@ -1078,7 +1078,7 @@ function ledUiRefresh() {
   const sel = $('inLedPin');
   if (sel.dataset.n !== String(L.pins.length) || sel.dataset.cs !== String(S.cfg ? S.cfg.cs2 : '') + (S.cfg ? S.cfg.mode : '')) {
     sel.innerHTML = ''; sel.dataset.n = L.pins.length; sel.dataset.cs = String(S.cfg ? S.cfg.cs2 : '') + (S.cfg ? S.cfg.mode : '');
-    L.pins.forEach(p => { const o = new Option('GPIO' + p + (p === 4 ? ' (provavelmente o pad P24)' : p === 13 ? ' (provavelmente o pad P20)' : ''), p); if (S.cfg && S.cfg.mode === 1 && S.cfg.cs2 === p) { o.disabled = true; o.text += ' — em uso como CS do display 2'; } sel.add(o); });
+    L.pins.forEach(p => { const o = new Option('GPIO' + p + (p === 4 ? ' (pad P24)' : p === 13 ? ' (pad P20)' : ''), p); if (S.cfg && S.cfg.mode === 1 && S.cfg.cs2 === p) { o.disabled = true; o.text += ' — em uso como CS do display 2'; } sel.add(o); });
   }
   set('inLedPin', L.pin); set('inLedOrd', L.ord); set('inLedBri', Math.round(L.bri / 2.55)); $('ledBriV').textContent = Math.round(L.bri / 2.55) + '%';
   set('inLedFx', L.fx); set('inLedSp', L.sp); $('ledSpV').textContent = L.sp; set('inLedC1', '#' + L.c1); set('inLedC2', '#' + L.c2); set('inLedGl', L.gl); set('inLedMs', L.ms);
@@ -1213,7 +1213,7 @@ function renderCfg() {
   set('inName', hexStr(c.h));
   const sel = $('inCs'); if (!sel.options.length || sel.dataset.n !== String(c.csopt.length)) {
     sel.innerHTML = ''; sel.dataset.n = c.csopt.length; const o0 = new Option('Em paralelo com o display 1 (igual ao de fábrica)', -1); sel.add(o0);
-    c.csopt.forEach(p => sel.add(new Option('GPIO' + p + (p === 13 ? ' (provavelmente o pad P20)' : p === 4 ? ' (provavelmente o pad P24)' : ''), p)));
+    c.csopt.forEach(p => sel.add(new Option('GPIO' + p + (p === 13 ? ' (pad P20)' : p === 4 ? ' (pad P24)' : ''), p)));
   }
   set('inCs', c.cs2);
   $('nSlots').textContent = c.nslots; $('fsWarn').classList.toggle('hide', !!c.fs);

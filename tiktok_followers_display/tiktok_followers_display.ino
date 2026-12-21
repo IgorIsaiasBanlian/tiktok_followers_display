@@ -4,7 +4,7 @@
   Bluetooth LE a partir de uma página Web (Web Bluetooth) hospedada, por exemplo, no GitHub Pages.
   O ESP32 usa o Wi-Fi só para buscar o número de seguidores; toda a configuração é feita por Bluetooth.
 
-  O que o programa faz (versão 1.3.2):
+  O que o programa faz (versão 1.3.3):
     - mostra seguidores (lidos do TikTok), Diamantes (digitados na página) ou os dois alternando, em cada display;
     - personalização completa de cada tela (fontes, cores, fundo, imagens, animações GIF/vídeo, ícones, anéis, meta);
     - fita de LEDs endereçável (WS2812B / NeoPixel) com efeitos e comemoração quando os números sobem;
@@ -87,6 +87,7 @@
 #include <esp_random.h>
 #include <esp_system.h>
 #include <esp_heap_caps.h>
+#include <driver/spi_master.h>      // saída da fita de LEDs por SPI + DMA (o SPI3 já é dos displays; a fita usa o SPI2)
 #include <soc/soc.h>
 #include <soc/rtc_cntl_reg.h>
 #include <mbedtls/md.h>
@@ -117,7 +118,7 @@ struct LedFxParams;
 #else
 #define DLOG(...) ((void)0)
 #endif
-#define FW_VERSION        "1.3.2"
+#define FW_VERSION        "1.3.3"
 #define PROTOCOL_VERSION  1
 
 // ----- Pinos dos displays (placa LL-CARDIS-M V1.1) -----
@@ -852,7 +853,11 @@ static int fetchOne(const String& full, const char* key, uint32_t& valueOut, int
 
 // Faz a busca. Devolve 0 se deu certo; senão, o código do erro (também guardado em lastErr).
 // Na fonte "perfil do TikTok" lê a página "embed" do perfil (/embed/@usuario).
-static int doFetch() {
+static volatile bool fetchBusy = false;                 // true enquanto o TLS está aberto (ele usa ~40 KB da memória interna)
+static bool memTight() { return fetchBusy && ESP.getFreeHeap() < 24000; }   // aperto de memória: o resto do programa evita alocar
+static int doFetchInner();
+static int doFetch() { fetchBusy = true; int r = doFetchInner(); fetchBusy = false; return r; }
+static int doFetchInner() {
   char user[25], url[121], key[25];
   uint8_t src;
   xSemaphoreTake(cfgMux, portMAX_DELAY);
@@ -1591,7 +1596,9 @@ static String cfgJson() {
 }
 static String statJson() {
   uint32_t ago = follHave ? (millis() - lastOkAt) / 1000UL : 0;
-  String j = "{\"t\":\"stat\",\"w\":" + String(wifiSt) + ",\"ip\":\"";
+  String j;
+  j.reserve(1600);                                           // evita realocar a cada pedaço (fragmenta a memória interna)
+  j += "{\"t\":\"stat\",\"w\":" + String(wifiSt) + ",\"ip\":\"";
   j += (wifiSt == 3) ? WiFi.localIP().toString() : String("");
   j += "\",\"rssi\":" + String(wifiSt == 3 ? WiFi.RSSI() : 0);
   j += ",\"val\":" + String((unsigned long)follVal) + ",\"have\":" + String(follHave ? 1 : 0) + ",\"ago\":" + String((unsigned long)ago);
@@ -1901,7 +1908,7 @@ static void otaBegin(BleClient& c, const String& args) {
   if (!intText(s) || h.length() != 64 || !fromHex(h.c_str(), hb, 32)) { fail("params"); return; }
   long long sz = toLL(s);
   if (sz < 65536 || sz > (long long)ESP.getFreeSketchSpace()) { fail("size"); return; }
-  otaRing = (uint8_t*)malloc(OTA_RING);
+  otaRing = (uint8_t*)psAlloc(OTA_RING);           // buffer circular na PSRAM: 32 KB a menos na memória interna (que o Wi-Fi/Bluetooth/TLS disputam)
   if (!otaRing) { fail("mem"); return; }
   if (!Update.begin((size_t)sz, U_FLASH)) { free(otaRing); otaRing = nullptr; fail("begin"); return; }
   mbedtls_md_init(&otaMd);
@@ -2009,7 +2016,7 @@ static void vidUpBegin(BleClient& c, const String& args) {
   vidInfo[si].frames = 0; vidInfo[si].fps = 0; vidInfo[si].size = 0;
   vidFile = LittleFS.open(path, "w");
   if (!vidFile) { fail("fs"); return; }
-  vidRing = (uint8_t*)malloc(VID_RING);
+  vidRing = (uint8_t*)psAlloc(VID_RING);           // idem (PSRAM)
   if (!vidRing) { vidFile.close(); LittleFS.remove(path); fail("mem"); return; }
   vidUpSlot = (uint8_t)si; vidUpFrames = (uint16_t)fr; vidUpFps = (uint8_t)fp; vidSize = (uint32_t)sz;
   vidRecv = 0; vidWritten = 0; vidLastAck = 0; vidErr = 0; vidLastT = millis(); vidHandle = c.handle; vidUp = true;
@@ -2426,7 +2433,7 @@ static void bleTick() {
     lastStat = now;
     bool any = false;
     for (int i = 0; i < BLE_MAX_CLIENTS; i++) if (clients[i].used && clients[i].authed) any = true;
-    if (any) broadcast(statJson());
+    if (any && !memTight()) broadcast(statJson());
   }
   if (now - lastCheck < 1000) return;
   lastCheck = now;
@@ -2456,10 +2463,108 @@ static void currentTarget(uint32_t& v, bool& have) {
 
 // ----- Tarefa que acende a fita (RMT do ESP32 gera o sinal de 800 kHz sem ocupar o processador) -----
 static const uint8_t LED_ORDERS[6][3] = {{1, 0, 2}, {0, 1, 2}, {2, 0, 1}, {1, 2, 0}, {0, 2, 1}, {2, 1, 0}};   // GRB, RGB, BRG, GBR, RBG, BGR (0=R 1=G 2=B)
+
+// ----- Saída do sinal da fita -----
+// Modo 1 (padrão, LED_USE_SPI 1): o sinal sai pelo SPI2 com DMA. Cada bit do LED vira 3 bits do SPI a 2,4 MHz (0 = 100, 1 = 110, ou seja
+// 0,4 µs/0,8 µs de nível alto). O DMA entrega os bytes sozinho: nenhuma interrupção precisa responder no instante certo, então o Wi-Fi e o
+// Bluetooth não conseguem mais "borrar" o sinal. É o mesmo método do driver oficial de fita da Espressif. Usa só ~2 KB de memória.
+// Modo 2 (reserva, se o SPI não abrir): RMT, que depende de interrupções rápidas e por isso pode falhar quando o rádio está ocupado.
+#define LED_USE_SPI      1
+#define LED_SPI_HOST     SPI2_HOST
+#define LED_RESET_BYTES  24                              // ~80 µs em nível baixo no fim do quadro: os LEDs "travam" o que receberam
+static uint8_t ledKind = 0;                              // 0 fechada, 1 SPI, 2 RMT
+static spi_device_handle_t ledSpi = nullptr;
+static uint8_t* ledDma = nullptr;
+static rmt_data_t* ledRmtBuf = nullptr;
+static int ledRmtCap = 0;
+static uint8_t ledWire[LED_MAX * 3];                     // bytes na ordem em que vão para a fita (já com a ordem das cores)
+
+static size_t ledEncode3(uint8_t* out, const uint8_t* wire, size_t nbytes) {   // cada bit vira 3 bits: 1 -> 110, 0 -> 100 (MSB primeiro)
+  size_t o = 0;
+  uint32_t acc = 0;
+  int nb = 0;
+  for (size_t i = 0; i < nbytes; i++) {
+    uint8_t v = wire[i];
+    for (int b = 7; b >= 0; b--) {
+      acc = (acc << 3) | (((v >> b) & 1) ? 6u : 4u);
+      nb += 3;
+      while (nb >= 8) { out[o++] = (uint8_t)(acc >> (nb - 8)); nb -= 8; }
+    }
+  }
+  return o;                                              // nbytes * 3 bytes (24 bits do LED = 72 bits do SPI = 9 bytes por LED)
+}
+static bool ledSpiOpen(int pin) {
+#if LED_USE_SPI
+  spi_bus_config_t bc = {};
+  bc.mosi_io_num = pin; bc.miso_io_num = -1; bc.sclk_io_num = -1; bc.quadwp_io_num = -1; bc.quadhd_io_num = -1;
+  bc.max_transfer_sz = LED_MAX * 9 + LED_RESET_BYTES;
+  if (spi_bus_initialize(LED_SPI_HOST, &bc, SPI_DMA_CH_AUTO) != ESP_OK) return false;
+  spi_device_interface_config_t dc = {};
+  dc.clock_speed_hz = 2400000; dc.mode = 0; dc.spics_io_num = -1; dc.queue_size = 1; dc.flags = SPI_DEVICE_NO_DUMMY;
+  if (spi_bus_add_device(LED_SPI_HOST, &dc, &ledSpi) != ESP_OK) { ledSpi = nullptr; spi_bus_free(LED_SPI_HOST); return false; }
+  ledDma = (uint8_t*)heap_caps_malloc(LED_MAX * 9 + LED_RESET_BYTES, MALLOC_CAP_DMA);
+  if (!ledDma) { spi_bus_remove_device(ledSpi); ledSpi = nullptr; spi_bus_free(LED_SPI_HOST); return false; }
+  ledKind = 1;
+  return true;
+#else
+  (void)pin;
+  return false;
+#endif
+}
+static bool ledOutOpen(int pin) {
+  memset(ledWire, 0, sizeof ledWire);
+  if (ledSpiOpen(pin)) { DLOG("LED: saida por SPI+DMA no GPIO%d\n", pin); return true; }
+  if (!rmtInit(pin, RMT_TX_MODE, RMT_MEM_NUM_BLOCKS_4, 10 * 1000 * 1000)) return false;
+  ledKind = 2;
+  DLOG("LED: saida por RMT no GPIO%d (SPI indisponivel)\n", pin);
+  return true;
+}
+static void ledOutSend(int pin, int npx) {               // envia npx LEDs de ledWire
+  if (ledKind == 1) {
+    size_t o = ledEncode3(ledDma, ledWire, (size_t)npx * 3);
+    memset(ledDma + o, 0, LED_RESET_BYTES);
+    spi_transaction_t t = {};
+    t.length = (o + LED_RESET_BYTES) * 8;
+    t.tx_buffer = ledDma;
+    spi_device_transmit(ledSpi, &t);
+  } else if (ledKind == 2) {
+    int items = npx * 24;
+    if (items > ledRmtCap) {
+      free(ledRmtBuf);
+      ledRmtBuf = (rmt_data_t*)malloc(sizeof(rmt_data_t) * items);
+      ledRmtCap = ledRmtBuf ? items : 0;
+      if (!ledRmtBuf) return;
+    }
+    for (int i = 0; i < npx * 3; i++)
+      for (int bit = 0; bit < 8; bit++) {
+        rmt_data_t& d = ledRmtBuf[i * 8 + bit];
+        bool one = ledWire[i] & (0x80 >> bit);
+        d.level0 = 1; d.duration0 = one ? 8 : 4;         // 10 MHz: 0,8 µs / 0,4 µs
+        d.level1 = 0; d.duration1 = one ? 5 : 9;
+      }
+    rmtWrite(pin, ledRmtBuf, items, 100);
+  }
+}
+static void ledOutBlank(int pin) {                       // apaga todos os LEDs que a fita possa ter (até LED_MAX)
+  memset(ledWire, 0, sizeof ledWire);
+  for (int k = 0; k < 2; k++) ledOutSend(pin, LED_MAX);
+}
+static void ledOutClose(int pin) {
+  if (ledKind == 1) {
+    spi_bus_remove_device(ledSpi); ledSpi = nullptr;
+    spi_bus_free(LED_SPI_HOST);
+    heap_caps_free(ledDma); ledDma = nullptr;
+    pinMode(pin, OUTPUT); digitalWrite(pin, LOW);        // mantém a linha em nível baixo (um fio solto poderia acender LEDs ao acaso)
+  } else if (ledKind == 2) {
+    rmtDeinit(pin);
+    free(ledRmtBuf); ledRmtBuf = nullptr; ledRmtCap = 0;
+  }
+  ledKind = 0;
+}
 static void ledTask(void*) {
-  rmt_data_t* buf = nullptr;
-  uint16_t bufN = 0;
   int curPin = -1;
+  uint16_t lastN = 0, blankTo = 0;                       // quantidade enviada antes; até onde ainda precisa apagar
+  uint8_t blankFrames = 0;                               // quantos quadros ainda levam os LEDs "além do fim" apagados
   bool guardOn = false;                                  // um pino novo está "em prova" (marca "gp" gravada)
   uint32_t guardAt = 0;
   auto guardClear = [&](bool good) {                     // good = o pino aguentou 10 s: vira o último pino bom
@@ -2500,16 +2605,15 @@ static void ledTask(void*) {
 
     if (!lc.en) {
       if (guardOn) guardClear(false);                    // desligada antes de provar o pino: não é pino bom nem ruim
-      if (curPin >= 0) {                                 // desligou: apaga a fita e solta o pino
-        if (buf) { for (int i = 0; i < bufN * 24; i++) { buf[i].level0 = 1; buf[i].duration0 = 4; buf[i].level1 = 0; buf[i].duration1 = 9; } rmtWrite(curPin, buf, bufN * 24, 100); }
-        rmtDeinit(curPin); curPin = -1;
-        free(buf); buf = nullptr; bufN = 0;
+      if (curPin >= 0) {                                 // desligou: apaga a fita inteira (até LED_MAX) e solta o pino
+        ledOutBlank(curPin);
+        ledOutClose(curPin); curPin = -1; lastN = 0;
       }
       vTaskDelay(pdMS_TO_TICKS(150));
       continue;
     }
     if (curPin != lc.pin) {
-      if (curPin >= 0) rmtDeinit(curPin);
+      if (curPin >= 0) ledOutClose(curPin);
       curPin = -1;
       if (guardOn) guardClear(false);
       {                                                  // pino diferente do último que funcionou: deixa a marca ANTES de mexer nele
@@ -2517,16 +2621,17 @@ static void ledTask(void*) {
         if (g.getUChar("lg", 255) != lc.pin) { g.putUChar("gp", 1); guardOn = true; guardAt = millis(); }
         g.end();
       }
-      if (!rmtInit(lc.pin, RMT_TX_MODE, RMT_MEM_NUM_BLOCKS_4, 10 * 1000 * 1000)) { DLOG("LED: rmtInit falhou no pino %d\n", lc.pin); if (guardOn) guardClear(false); vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
-      curPin = lc.pin;
+      if (!ledOutOpen(lc.pin)) { DLOG("LED: nao foi possivel abrir a saida no pino %d\n", lc.pin); if (guardOn) guardClear(false); vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
+      curPin = lc.pin; lastN = 0;                        // fita/pino novo: o 1º quadro apaga tudo o que houver além da quantidade
     }
     if (guardOn && millis() - guardAt > 10000) guardClear(true);
-    if (bufN != lc.n || !buf) {
-      free(buf);
-      buf = (rmt_data_t*)malloc(sizeof(rmt_data_t) * 24 * lc.n);
-      if (!buf) { bufN = 0; DLOG("LED: sem memoria para %u LEDs\n", lc.n); vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
-      bufN = lc.n;
-    }
+    // LEDs além da quantidade configurada precisam receber "preto", senão ficam com a última cor (a fita só muda o que recebe).
+    // No início, ou quando a quantidade diminui, os próximos quadros levam também esses LEDs, apagados.
+    if (lastN == 0) { blankTo = LED_MAX; blankFrames = 4; }
+    else if (lc.n < lastN) { blankTo = (blankFrames > 0 && blankTo > lastN) ? blankTo : lastN; blankFrames = 4; }
+    lastN = lc.n;
+    int sendN = lc.n;
+    if (blankFrames > 0) { if ((int)blankTo > sendN) sendN = blankTo; if (sendN > LED_MAX) sendN = LED_MAX; blankFrames--; }
     LedFxParams fp;
     fp.fx = lc.fx; fp.speed = lc.speed; fp.rev = lc.rev; fp.c1 = lc.c1; fp.c2 = lc.c2; fp.val = tv; fp.goal = lc.goal;
     if (!th) fp.val = 0;
@@ -2535,17 +2640,10 @@ static void ledTask(void*) {
     for (int i = 0; i < lc.n; i++) {
       uint32_t c = ledCompose(fp, i, lc.n, now, celOn, tc, celStrong);
       uint8_t ch[3] = {(uint8_t)(((c >> 16) & 255) * lc.bri / 255), (uint8_t)(((c >> 8) & 255) * lc.bri / 255), (uint8_t)((c & 255) * lc.bri / 255)};
-      for (int b = 0; b < 3; b++) {
-        uint8_t v = ch[ord[b]];
-        for (int bit = 0; bit < 8; bit++) {
-          rmt_data_t& d = buf[i * 24 + b * 8 + bit];
-          bool one = v & (0x80 >> bit);
-          d.level0 = 1; d.duration0 = one ? 8 : 4;       // 10 MHz: 0,8 µs / 0,4 µs
-          d.level1 = 0; d.duration1 = one ? 5 : 9;
-        }
-      }
+      for (int b = 0; b < 3; b++) ledWire[i * 3 + b] = ch[ord[b]];
     }
-    rmtWrite(curPin, buf, lc.n * 24, 100);
+    if (sendN > lc.n) memset(ledWire + lc.n * 3, 0, (size_t)(sendN - lc.n) * 3);
+    ledOutSend(curPin, sendN);
     vTaskDelay(pdMS_TO_TICKS(25));
   }
 }
@@ -2664,7 +2762,7 @@ void loop() {
     if (alt && now - altAt >= (uint32_t)dia.alt * 1000UL) { altAt = now; altPhase = !altPhase; needRender = true; }
     if (!alt && altPhase) { altPhase = false; needRender = true; }
   }
-  vidTick(now);
+  if (!memTight()) vidTick(now);                      // durante o TLS, com a memória apertada, a animação espera (ela volta sozinha)
 #if DEBUG_SERIAL
   {                                                  // a cada 30 s, sempre: memória e pilhas (ajuda a achar vazamento ou falta de pilha)
     static uint32_t l30 = 0;
