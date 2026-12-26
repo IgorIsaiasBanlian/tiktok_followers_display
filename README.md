@@ -1,55 +1,150 @@
 # Contador de Seguidores do TikTok em displays redondos (ESP32 + GC9A01)
 
+Mostra o número de seguidores de um perfil do TikTok em **dois displays redondos**, com uma **fita de LEDs** que comemora cada chegada. Tudo é configurado por **Bluetooth**, em uma página web protegida por login: sem aplicativo, sem nuvem e sem servidor.
+
 ![Licença: GPL v3](https://img.shields.io/badge/licen%C3%A7a-GPL%20v3-blue)
 ![Plataforma: ESP32](https://img.shields.io/badge/plataforma-ESP32-red)
 ![Configuração: Bluetooth LE](https://img.shields.io/badge/configura%C3%A7%C3%A3o-Bluetooth%20LE-informational)
 ![IDE: Arduino](https://img.shields.io/badge/IDE-Arduino-00979D)
 ![LEDs: WS2812B / NeoPixel](https://img.shields.io/badge/LEDs-WS2812B%20%2F%20NeoPixel-green)
 
-![Quatro telas de exemplo: seguidores, Diamantes, meta dourada e estilo digital](docs/telas.png)
+<p align="center"><img src="imagens/abertura.gif" alt="Animação: chegam novos seguidores, o número sobe nos dois displays e a fita de LEDs comemora; depois, o segundo display passa a mostrar os Diamantes" width="720"></p>
 
-Mostra o número de seguidores de um perfil do TikTok em **dois displays redondos GC9A01 (240×240)** da placa *Devil's Eye V6.0* (`LL-CARDIS-M V1.1`, ESP32-D0WD-V3). Toda a configuração é feita por **Bluetooth LE**, em uma **página web hospedada no GitHub Pages**, protegida por **login e senha**: a senha nunca trafega.
-
-O firmware é **um único arquivo `.ino`** e a página é um único `index.html`. Não há servidor nem conta em nuvem: os dados vão do navegador direto para a placa.
-
-**Sumário:** [Funcionalidades](#funcionalidades) · [Hardware](#hardware) · [Instalação](#instalação) · [Primeiros passos](#primeiros-passos) · [Botões e LED1](#botões-e-led1) · [Como funciona](#como-funciona) · [Segurança](#segurança) · [Limitações](#limitações) · [Solução de problemas](#solução-de-problemas) · [Protocolo](#para-desenvolvedores-protocolo) · [Estado dos testes](#estado-dos-testes) · [Licença](#licença)
+Criado por **Igor Isaias Banlian**, com a ajuda do **Claude Sonnet 5.5** e do **Claude Opus 5.6**. Licença: [GNU GPL v3](#licença).
 
 > [!NOTE]
 > Versão atual: **2.0.0**. As mudanças de cada versão estão em [CHANGELOG.md](CHANGELOG.md), e o que já foi testado, em [Estado dos testes](#estado-dos-testes).
 
+Do mesmo autor, para controlar fitas de LEDs: [led_web_control](https://github.com/IgorIsaiasBanlian/led_web_control) (Wi-Fi) e [led_ble_control](https://github.com/IgorIsaiasBanlian/led_ble_control) (Bluetooth).
+
+## Sumário
+
+- [Visão geral](#visão-geral)
+- [Funcionalidades](#funcionalidades)
+- [Página de controle](#página-de-controle)
+- [Hardware](#hardware)
+- [Ligações](#ligações)
+- [Instalação](#instalação)
+- [Primeiros passos](#primeiros-passos)
+- [Botões e LED1](#botões-e-led1)
+- [O que você pode mudar editando o código](#o-que-você-pode-mudar-editando-o-código)
+- [Por dentro do firmware](#por-dentro-do-firmware)
+- [Segurança](#segurança)
+- [Limitações](#limitações)
+- [Solução de problemas](#solução-de-problemas)
+- [Para desenvolvedores (protocolo)](#para-desenvolvedores-protocolo)
+- [Estrutura do repositório](#estrutura-do-repositório)
+- [Estado dos testes](#estado-dos-testes)
+- [Autoria](#autoria)
+- [Licença](#licença)
+- [Créditos](#créditos)
+
+## Visão geral
+
+O projeto dá um novo firmware à placa *Devil's Eye V6.0* (`LL-CARDIS-M V1.1`, ESP32-D0WD-V3), que vem com dois displays GC9A01 de 240×240. O firmware é **um único arquivo `.ino`**, e a página de controle é um único `index.html`, que você hospeda de graça no GitHub Pages.
+
+![A página de controle fala com a placa por Bluetooth LE; a placa busca o número de seguidores no TikTok por Wi-Fi e comanda os dois displays, a fita de LEDs, os botões S1 e S2 e o LED1](imagens/como-funciona.png)
+
+- A página só serve para configurar. Depois disso, a placa trabalha sozinha: pode fechar o navegador.
+- Os dados vão do navegador direto para a placa. Nada passa por outro servidor.
+- Os ajustes ficam na memória da placa e voltam depois de desligar.
+
 ## Funcionalidades
 
-**Dados**
+### Telas
+
+Comece por um dos **8 temas prontos** e mude o que quiser:
+
+![Os oito temas: Clássico, Neon, Ouro, Oceano, Pôr do sol, Digital, Minimalista e Claro](imagens/temas.png)
+
+- Os dois displays iguais ou [cada um com a sua aparência](#telas-independentes).
+- Cinco tipos de fundo, ou uma **imagem** ou **animação (GIF ou vídeo curto)** sua.
+- Cinco ícones, ou a sua própria imagem.
+- Anéis, barra de meta, sombra, rotação, brilho e contagem animada quando o número muda.
+
+![Os cinco tipos de fundo (cor sólida e degradês vertical, horizontal, diagonal e radial) e os cinco ícones (nota musical, coração, estrela, pessoa e diamante)](imagens/fundos-icones.png)
+
+São **14 fontes**, e cada texto da tela tem a sua fonte, tamanho, cor e posição:
+
+![As 14 fontes disponíveis, cada uma com uma amostra de números e letras](imagens/fontes.png)
+
+As telas acima foram geradas em um computador pelo próprio código de desenho do firmware.
+
+### Seguidores
+
 - Perfil do TikTok (o "@") e intervalo de atualização, a partir de 15 s.
 - Três fontes: página pública do perfil, **URL personalizada** (qualquer JSON seu, com `{u}` no lugar do usuário) ou número manual.
 - Ao ligar, a tela já mostra o último número conhecido, sem passar por "---".
 
-**Telas**
-- Os dois displays iguais ou cada um com a sua aparência.
-- **8 temas prontos**, 14 fontes, e ajuste de tamanho, cor e posição de cada texto.
-- Fundo sólido, degradê, imagem ou **animação (GIF ou vídeo curto)**.
-- Ícones, ou a sua própria imagem; anéis, arco de meta, sombra, rotação, brilho e contagem animada.
-- Biblioteca com 4 imagens e 4 animações gravadas na placa.
+### Diamantes
 
-**Diamantes**
 - O TikTok não publica o total de Diamantes de um criador, então o número é **digitado na página**.
 - Cada tela mostra seguidores, Diamantes ou os dois alternando.
 
-**Fita de LEDs (opcional)**
-- Fitas WS2812B, WS2811 e NeoPixel, com até 200 LEDs, no pad **P24**.
-- Sete efeitos, entre eles as cores do TikTok e uma barra de meta de seguidores.
-- **Comemoração** quando chegam seguidores ou Diamantes, com uma festa maior a cada marco.
-- **Limite de corrente**, para a fita não derrubar a fonte.
+### Fita de LEDs (opcional)
 
-**Placa**
+Funciona com fitas WS2812B, WS2811 e NeoPixel, de até 200 LEDs.
+
+| Efeito | O que faz |
+|---|---|
+| **TikTok** | ciano e rosa escorrendo pela fita |
+| **Barra de meta** | enche conforme os seguidores chegam perto da meta e brilha inteira ao alcançá-la |
+| **Arco-íris** | todas as cores em movimento |
+| **Cometa** | um ponto com cauda corre pela fita, nas cores escolhidas |
+| **Respiração** | acende e apaga suavemente, nas cores escolhidas |
+| **Cintilar** | LEDs que piscam como estrelas |
+| **Cor fixa** | uma cor só |
+
+Quando chegam seguidores ou Diamantes, a fita faz uma **festa**, que é maior e mais longa a cada marco (por exemplo, a cada 1.000 seguidores).
+
+Cada efeito em três momentos, de cima para baixo, em uma fita de 32 LEDs. As imagens foram geradas pelo próprio código dos efeitos, em simulação:
+
+![Os sete efeitos da fita e as duas festas, cada um em três momentos](imagens/efeitos.png)
+
+Um **limite de corrente** ajustável impede que a fita puxe mais do que a fonte aguenta.
+
+### Placa
+
 - **Botões S1 e S2** e **LED1** com função escolhida na página.
 - Atualização do firmware por Bluetooth, que **volta sozinha para a versão anterior** se a nova travar.
-- **Diagnóstico** na página: motivo de cada reinício, memória e o ponto exato do último travamento, sem cabo.
+- **Diagnóstico** na página, sem cabo: motivo de cada reinício, memória e o ponto exato do último travamento.
 - Cópia de segurança das configurações em um arquivo.
+
+## Página de controle
+
+Funciona no computador e no celular, e a prévia acompanha cada mudança na hora.
+
+![Página de controle no computador, na aba Aparência: prévia das duas telas à esquerda; temas prontos e opções de fundo à direita](imagens/pagina.png)
+
+| Aba | O que dá para mudar |
+|---|---|
+| **Perfil** | usuário do TikTok, fonte dos dados e intervalo; mostra a situação da última leitura |
+| **Aparência** | temas, fundo, número, textos, ícone, anéis, barra de meta, sombra e rotação de cada tela |
+| **Wi-Fi** | procurar redes, conectar, esquecer a rede e desligar o Wi-Fi |
+| **Imagens** | biblioteca com 4 imagens e 4 animações gravadas na placa |
+| **Diamantes** | o número, o que cada tela mostra e a comemoração |
+| **LEDs** | quantidade, pino, ordem das cores, brilho, limite de corrente, efeito e comemoração |
+| **Dispositivo** | formato do número, brilho das telas, pino do display 2, nome do Bluetooth, usuário e senha, botões, cópia de segurança, diagnóstico e atualização |
+
+<p align="center">
+  <img src="imagens/cartao-diamantes.png" alt="Aba Diamantes: número digitado, botões de soma rápida e o que cada tela mostra" width="31%">
+  <img src="imagens/cartao-leds.png" alt="Aba LEDs: prévia do efeito, velocidade e comemoração" width="31%">
+  <img src="imagens/cartao-imagens.png" alt="Aba Imagens: biblioteca com quatro espaços, dois deles com imagens de exemplo" width="31%">
+</p>
+
+As capturas são do modo demonstração, que simula uma placa. Para usá-lo, abra a página com `?demo` no fim do endereço.
+
+**Navegadores:** Chrome e Edge no Windows, macOS, Linux, ChromeOS e Android. No iPhone, use o app **Bluefy**. Firefox e Safari não têm Web Bluetooth.
 
 ## Hardware
 
-Placa `LL-CARDIS-M V1.1` com ESP32-D0WD-V3, 16 MB de flash e 8 MB de PSRAM, e displays `LL-CARDIS-D V1.1`.
+| Item | Observação |
+|---|---|
+| Placa `LL-CARDIS-M V1.1` (*Devil's Eye V6.0*) | ESP32-D0WD-V3, 16 MB de flash e 8 MB de PSRAM |
+| Dois displays `LL-CARDIS-D V1.1` | GC9A01, redondos, 240×240; vêm com a placa |
+| Adaptador USB-serial | sinais de 3,3 V, só para a primeira gravação |
+| Fita de LEDs endereçável (opcional) | WS2812B, WS2811 ou NeoPixel, com fonte própria |
+| Resistor de 330 Ω e capacitor de 1000 µF (recomendados) | protegem a entrada da fita |
 
 ### Pads livres da placa
 
@@ -79,27 +174,27 @@ A página deixa trocar o pino da fita e o do CS do display 2 por qualquer um des
 | CS do display 1 | 27 |
 | CS do display 2 | 13 (pad P20) |
 
+## Ligações
+
 ### Telas independentes
 
 De fábrica os dois conectores estão em paralelo, então os displays mostram a mesma imagem. Para separar as telas:
 
-1. Solte ou isole o fio **CS** de um dos conectores.
+![O fio CS do display 2 é separado do CS original da placa e ligado ao pad P20 (GPIO13); os outros sinais continuam compartilhados](imagens/ligacao-displays.png)
+
+1. Solte ou isole o fio **CS** de um dos conectores. Esse passa a ser o display 2.
 2. Ligue esse fio ao pad **P20**.
 3. Na página, escolha **Telas → Diferentes**.
 
 ### Fita de LEDs
 
-| Fita | Ligação |
-|---|---|
-| DIN (dados) | pad **P24** |
-| GND | GND da placa **e** da fonte da fita |
-| 5 V ou 12 V | fonte **própria**, na tensão da fita |
+![A fonte da fita alimenta a fita; o GND da fonte, da fita e da placa fica em comum; o pad P24 vai ao DIN da fita por um resistor de 330 ohms; um capacitor de 1000 µF fica entre o positivo e o GND, junto da fita](imagens/ligacao-fita.png)
 
 - **Sentido:** o fio de dados entra na ponta de onde a seta impressa na fita **sai**. Na outra ponta, nada acende.
+- **Alimentação:** use uma fonte **própria** para a fita, na tensão dela, com o GND ligado também ao da placa.
 - **Ordem das cores:** a maioria das WS2812B é GRB. Uma WS2811 de 12 V testada é BGR.
 - **Fitas de 12 V (WS2811):** cada chip controla 3 LEDs. Na página, informe a quantidade de grupos.
 - **Corrente:** cada LED puxa até 60 mA em branco total. A página calcula o consumo e o limite de corrente segura o excesso.
-- **Proteção recomendada:** capacitor de 1000 µF na entrada da fita e resistor de 330 Ω no fio de dados.
 - **Sinal:** os 3,3 V da placa costumam bastar com fio curto. Se os LEDs piscarem ao acaso, use um conversor de nível (74HCT125).
 
 ## Instalação
@@ -125,6 +220,8 @@ O `partitions.csv` reserva dois espaços de 3 MB para o programa (necessários p
 
 ### 2. Primeira gravação, por cabo
 
+![Adaptador USB-serial ligado à placa: TX no RX, RX no TX e GND no GND. Durante a gravação, o pad DTR fica ligado ao GND e o pad RTS ao 3V3](imagens/gravacao.png)
+
 1. **Faça uma cópia da flash original** (`esptool read-flash`).
 2. Ligue o pad `DTR` ao GND e o pad `RTS` ao 3V3.
 3. Conecte o adaptador USB-serial (TX e RX cruzados, GND em comum) e alimente a placa.
@@ -143,17 +240,19 @@ A placa confere o arquivo antes de usá-lo. Se a versão nova travar ou a energi
 
 Publique a pasta `docs/` em *Settings → Pages → Branch `main`, pasta `/docs`*. O Bluetooth só funciona em endereço `https://`.
 
-**Navegadores:** Chrome e Edge no Windows, macOS, Linux, ChromeOS e Android. No iPhone, use o app **Bluefy**. Firefox e Safari não têm Web Bluetooth.
-
 ## Primeiros passos
+
+<p align="center">
+  <img src="imagens/celular-login.png" alt="No celular: tela de login" width="31%">
+  <img src="imagens/celular-inicio.png" alt="No celular: prévia das duas telas e escolha entre iguais e diferentes" width="31%">
+  <img src="imagens/celular-wifi.png" alt="No celular: aba Wi-Fi com as redes encontradas" width="31%">
+</p>
 
 1. Ligue a placa, abra a página e toque em **Conectar por Bluetooth**. Escolha `TikTok-Display`.
 2. Entre com `admin` / `mudar123` e **troque a senha** em *Dispositivo*.
 3. Em *Wi-Fi*, escolha a rede. A placa só usa 2,4 GHz.
 4. Em *Perfil*, informe o usuário do TikTok e o intervalo.
 5. Em *Aparência*, comece por um tema pronto e ajuste o que quiser.
-
-Para conhecer a página sem a placa, abra-a com `?demo` no fim do endereço.
 
 ## Botões e LED1
 
@@ -163,17 +262,54 @@ Para conhecer a página sem a placa, abra-a com `?demo` no fim do endereço.
 | **S2** | próximo efeito da fita | liga ou desliga a fita |
 | **S1 + S2 por 10 s** | | volta ao login `admin` / `mudar123` |
 
-Essas são as funções de fábrica. Em *Dispositivo → Botões e LED da placa* dá para trocar cada uma e escolher outras: mudar o brilho, fazer uma festa na fita, apagar as telas ou reiniciar. O LED1 vem desligado e pode indicar o Wi-Fi, o Bluetooth, a chegada de seguidores ou a leitura do TikTok.
+<p align="center"><img src="imagens/cartao-botoes.png" alt="Cartão Botões e LED da placa: função do toque curto e do toque longo de S1 e S2, e função do LED1" width="600"></p>
+
+A tabela mostra as funções de fábrica. Em *Dispositivo → Botões e LED da placa* dá para trocar cada uma e escolher outras: mudar o brilho, fazer uma festa na fita, apagar as telas ou reiniciar. O LED1 vem desligado e pode indicar o Wi-Fi, o Bluetooth, a chegada de seguidores ou a leitura do TikTok.
 
 O firmware espera que o botão ligue o pad ao **GND**. Para conferir a ligação, abra a página e aperte: a bolinha ao lado do nome do botão acende. Se o seu circuito for o contrário, mude `BTN_ACTIVE` no começo do `.ino`.
 
-## Como funciona
+## O que você pode mudar editando o código
 
-```
- Navegador (GitHub Pages)  ──Bluetooth LE──►  ESP32  ──Wi-Fi/HTTPS──►  TikTok (página embed)
-   login, ajustes, imagens                      ├──SPI3──►  2 displays GC9A01
-                                                └──SPI2──►  fita de LEDs
-```
+A página cobre o uso normal. O que exige editar o código fica na seção `CONFIGURAÇÕES`, no começo do `.ino`: mude o valor da linha `#define` e grave de novo.
+
+**Placa e displays**
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `CPU_MHZ` | `240` | Velocidade do processador: 240, 160 ou 80. Menos MHz, menos consumo |
+| `DEFAULT_CS_B` | `PIN_P20` | Pino do CS do display 2 na primeira vez (depois vale o da página). `-1` = em paralelo com o display 1 |
+| `SPI_FREQ_HZ` | `30000000` | Velocidade dos displays. Se a imagem falhar, use `20000000` |
+| `PANEL_INVERT` | `true` | Mude para `false` se as cores saírem em negativo |
+| `PANEL_RGB_ORDER` | `false` | Mude para `true` se o vermelho e o azul saírem trocados |
+| `BTN_ACTIVE` | `LOW` | Nível do pad com o botão apertado. `LOW` = o botão liga o pad ao GND |
+
+**Bluetooth e login**
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `BLE_NAME` | `TikTok-Display` | Nome de fábrica, de 1 a 20 bytes (a página permite trocar) |
+| `BLE_TX_DBM` | `9` | Potência do Bluetooth em dBm, de -12 a 9, de 3 em 3. `9` é o máximo deste ESP32 |
+| `BLE_MAX_CLIENTS` | `3` | Aparelhos conectados ao mesmo tempo, de 1 a 3 |
+| `AUTH_DEFAULT_USER`, `AUTH_DEFAULT_PASS` | `admin`, `mudar123` | Login de fábrica (a página permite trocar) |
+| `RESET_AUTH_ON_BOOT` | `0` | `1` = volta ao login de fábrica ao ligar. Depois de usar, volte para `0` |
+
+**Leitura do TikTok e Wi-Fi**
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `MIN_INTERVAL_S` | `15` | Menor intervalo que a página aceita, em segundos |
+| `DEFAULT_INTERVAL_S` | `300` | Intervalo de fábrica, em segundos |
+| `WIFI_TX_POWER` | `WIFI_POWER_11dBm` | Potência do Wi-Fi. Mais potência alcança mais longe, mas puxa mais corrente |
+
+**Diagnóstico**
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `DEBUG_SERIAL` | `1` | Mensagens na serial, a 115200. `0` desliga |
+| `CRASH_INFO` | `1` | Mostra na página onde o programa travou. `0` desliga |
+| `BROWNOUT_DETECTOR` | `1` | `0` desliga o detector de queda de tensão. Use só para teste |
+
+## Por dentro do firmware
 
 - **Leitura do TikTok:** a placa baixa `tiktok.com/embed/@usuario` e extrai o campo `followerCount`.
 - **Novas tentativas:** depois de uma falha de rede, a espera é de 15 s, 30 s, 1, 2 e 4 min. Se o TikTok barrar a placa, é de 5, 10, 20 e 40 min, porque insistir prolonga o bloqueio.
@@ -204,6 +340,8 @@ O firmware espera que o botão ligue o pad ao **GND**. Para conferir a ligação
 ## Solução de problemas
 
 **Comece por *Dispositivo → Diagnóstico da placa*.** Ele diz por que a placa reiniciou, em português, e o botão *Copiar diagnóstico* junta tudo o que é preciso para pedir ajuda.
+
+<p align="center"><img src="imagens/cartao-diagnostico.png" alt="Cartão Diagnóstico da placa: reinícios registrados com o motivo de cada um, memória livre e botão para copiar o diagnóstico" width="600"></p>
 
 | Sintoma | O que fazer |
 |---|---|
@@ -255,13 +393,19 @@ Serviço `7a3c0000-5e1d-4b8a-9c2f-6d4e8b1a30f5`; características:
 - **Travamento (`crash`):** tarefa, motivo, endereço e *backtrace* do último *core dump*. `dclr` apaga.
 - Textos vão em hexadecimal; cores, como `rrggbb`.
 
-## Estrutura
+## Estrutura do repositório
 
 ```
-tiktok_followers_display/tiktok_followers_display.ino   firmware (arquivo único)
-tiktok_followers_display/partitions.csv                 tabela de partições
-docs/index.html, docs/sw.js, docs/telas.png             página de controle
-README.md, CHANGELOG.md, LICENSE
+├── README.md
+├── CHANGELOG.md                      histórico de versões
+├── LICENSE                           texto oficial da GPL v3
+├── tiktok_followers_display/
+│   ├── tiktok_followers_display.ino  firmware (arquivo único)
+│   └── partitions.csv                divisão da memória flash
+├── docs/                             página de controle (GitHub Pages)
+│   ├── index.html
+│   └── sw.js                         faz a página abrir sem internet
+└── imagens/                          imagens deste README
 ```
 
 ## Estado dos testes
@@ -286,12 +430,28 @@ README.md, CHANGELOG.md, LICENSE
 
 ## Autoria
 
-Igor Isaias Banlian, com a ajuda do Claude Sonnet 5.5 e do Claude Opus 5.6 (Anthropic). Copyright (C) 2026 Igor Isaias Banlian.
+Projeto criado por **Igor Isaias Banlian**, com a ajuda de dois modelos de inteligência artificial da Anthropic:
+
+- **Claude Sonnet 5.5**: colaborou na escrita do código e da documentação.
+- **Claude Opus 5.6**: revisou o projeto na versão 2.0.0, corrigiu os problemas encontrados e acrescentou as novidades listadas no [CHANGELOG](CHANGELOG.md).
 
 ## Licença
 
-**GNU General Public License v3.0 only** (`GPL-3.0-only`). Você pode usar, estudar, modificar e redistribuir, desde que mantenha a mesma licença, os avisos de copyright e o código-fonte disponível. Sem garantia. O texto oficial vai no arquivo `LICENSE`, baixado de <https://www.gnu.org/licenses/gpl-3.0.txt>.
+Distribuído sob a **GNU General Public License, versão 3** (`GPL-3.0-only`). O texto completo está no arquivo [LICENSE](LICENSE) e em [gnu.org/licenses/gpl-3.0.html](https://www.gnu.org/licenses/gpl-3.0.html).
+
+Resumo informal, que não substitui o texto da licença:
+
+- **Você pode** usar para qualquer finalidade, inclusive comercial, estudar, modificar, compartilhar e gravar em quantas placas quiser.
+- **Ao distribuir** o código ou o firmware compilado, mantenha a mesma licença e o aviso de copyright, diga o que mudou e ofereça o código-fonte correspondente.
+- **Se entregar um aparelho pronto** com este firmware, quem o recebe precisa conseguir instalar versões modificadas nele.
+- O programa é fornecido **sem garantia** de qualquer tipo.
+
+As bibliotecas têm licenças próprias, que continuam valendo: LovyanGFX (FreeBSD), NimBLE-Arduino (Apache 2.0) e Arduino-ESP32 (LGPL 2.1).
+
+TikTok é uma marca de terceiros. Este projeto é independente e não tem vínculo com a empresa.
 
 ## Créditos
 
-[LovyanGFX](https://github.com/lovyan03/LovyanGFX), [NimBLE-Arduino](https://github.com/h2zero/NimBLE-Arduino) e o núcleo Arduino-ESP32 (Espressif).
+- [LovyanGFX](https://github.com/lovyan03/LovyanGFX), de lovyan03: desenho nos displays.
+- [NimBLE-Arduino](https://github.com/h2zero/NimBLE-Arduino), de h2zero: Bluetooth LE.
+- [Arduino-ESP32](https://github.com/espressif/arduino-esp32), da Espressif: suporte à placa.

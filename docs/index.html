@@ -76,9 +76,9 @@ input[type=color]{width:46px;height:38px;padding:2px;border-radius:10px;backgrou
 .hint{color:var(--mut);font-size:.8rem;margin-top:6px}
 .note{border-radius:12px;padding:11px 13px;font-size:.84rem;margin:12px 0;border:1px solid var(--line);background:rgba(255,255,255,.04)}
 .note.warn{border-color:rgba(251,191,36,.4);background:rgba(251,191,36,.08)} .note.err{border-color:rgba(251,113,133,.4);background:rgba(251,113,133,.08)} .note.ok{border-color:rgba(74,222,128,.35);background:rgba(74,222,128,.07)}
-.prev{display:flex;gap:10px;flex-wrap:nowrap;justify-content:center;flex-wrap:wrap;margin-bottom:6px}
+.prev{display:flex;gap:10px 22px;justify-content:center;flex-wrap:wrap;margin-bottom:6px}
 .scr{text-align:center;font-size:.76rem;color:var(--mut)}
-.scr canvas{display:block;width:min(136px,36vw);height:min(136px,36vw);border-radius:50%;background:#000;box-shadow:0 0 0 6px #1b1d2b,0 0 0 7px rgba(255,255,255,.12),0 14px 30px rgba(0,0,0,.6);margin:8px auto 10px}
+.scr canvas{display:block;width:min(136px,34vw);height:min(136px,34vw);border-radius:50%;background:#000;box-shadow:0 0 0 6px #1b1d2b,0 0 0 7px rgba(255,255,255,.12),0 14px 30px rgba(0,0,0,.6);margin:8px auto 10px}
 .scr.big canvas{width:200px;height:200px}
 .scr.sel canvas{box-shadow:0 0 0 6px #1b1d2b,0 0 0 8px var(--acc),0 14px 30px rgba(0,0,0,.6)}
 .big-num{font-size:2.3rem;font-weight:800;letter-spacing:-.02em;background:linear-gradient(135deg,var(--acc),#fff 55%,var(--acc2));-webkit-background-clip:text;background-clip:text;color:transparent;font-variant-numeric:tabular-nums}
@@ -1189,6 +1189,7 @@ function ledPreviewFrame() {
   const cv = $('ledPrev'); if (!cv || !S.led || !$('tab-leds').classList.contains('on')) return;
   const L = S.led, w = cv.clientWidth || 300;
   if (cv.width !== w * 2) cv.width = w * 2;
+  if (cv.height !== 68) cv.height = 68;       // o dobro da altura na tela, como na largura: senão os LEDs saem achatados
   const g = cv.getContext('2d'), W = cv.width, H = cv.height;
   g.clearRect(0, 0, W, H);
   const n = Math.min(L.n, 120), now = performance.now();

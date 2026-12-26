@@ -21,6 +21,7 @@ As configurações da versão 1.x são mantidas.
 - **Rotação da tela 2** não mudava ao alternar entre "iguais" e "diferentes".
 - **Engasgo da animação a cada 4 s** com a página aberta.
 - **Página:** campos preenchidos e não salvos eram trocados por atualizações da placa; quedas de conexão demoravam a ser avisadas; cancelar não interrompia o envio.
+- **Prévia da página:** o contorno da tela selecionada encostava na outra tela, e os LEDs da fita apareciam achatados.
 
 ### Novo
 - Botões S1 e S2 e LED1, com funções escolhidas na página.

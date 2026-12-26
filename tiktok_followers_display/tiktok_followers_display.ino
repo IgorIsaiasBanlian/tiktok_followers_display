@@ -168,7 +168,7 @@ static const int8_t FREE_PINS[] = {PIN_P20, PIN_P24, PIN_S1, PIN_S2, PIN_LED1};
 #ifndef BLE_NAME
 #define BLE_NAME "TikTok-Display"       // nome de fábrica (a página permite trocar; 1 a 20 bytes)
 #endif
-#define BLE_TX_DBM            9         // -12, -6, 0, 3, 9, 15 ou 18
+#define BLE_TX_DBM            9         // em dBm: de -12 a 9, de 3 em 3 (9 é o máximo deste ESP32)
 #define BLE_CONN_MIN_INTERVAL 12        // em unidades de 1,25 ms (12 = 15 ms)
 #define BLE_CONN_MAX_INTERVAL 24
 #define BLE_MAX_CLIENTS       3         // 1 a 3
