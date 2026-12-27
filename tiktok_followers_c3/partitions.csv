@@ -1,0 +1,9 @@
+# Name,   Type, SubType,  Offset,   Size,     Flags
+# Tabela para a flash de 4 MB do T8-C3 e da Super Mini: OTA (dois aplicativos de 1,75 MB) + 384 KB para imagens e animações ("media").
+# Para usar, deixe este arquivo na mesma pasta do .ino. Só entra em vigor na gravação por cabo.
+nvs,      data, nvs,      0x9000,   0x5000,
+otadata,  data, ota,      0xe000,   0x2000,
+app0,     app,  ota_0,    0x10000,  0x1C0000,
+app1,     app,  ota_1,    0x1D0000, 0x1C0000,
+media,    data, 0x40,     0x390000, 0x60000,
+coredump, data, coredump, 0x3F0000, 0x10000,

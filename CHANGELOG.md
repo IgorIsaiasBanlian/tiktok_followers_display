@@ -1,5 +1,33 @@
 # Histórico de versões
 
+## 2.2.0 (27/12/2026)
+
+Só para as placas com ESP32-C3. O firmware da placa original continua na 2.0.0.
+
+### Novo
+- **ESP32-C3 Super Mini**, no mesmo programa do T8-C3. A placa escolhida na Arduino IDE define os pinos, o LED e a potência do Wi-Fi.
+- Página: reconhece a Super Mini, com demonstração em `?demo=mini`, e recusa a atualização compilada para a outra placa C3.
+
+### Mudou
+- A pasta `tiktok_followers_t8c3` agora se chama `tiktok_followers_c3`.
+
+## 2.1.0 (27/12/2026)
+
+Firmware novo para o **LILYGO T8-C3** (ESP32-C3), na pasta `tiktok_followers_t8c3`. O da placa original continua na 2.0.0.
+
+### Novo
+- Todas as funções da versão 2.0.0 em uma placa sem PSRAM, com 4 MB de flash e um núcleo.
+- Telas montadas em faixas, com envio por DMA só das linhas que mudaram.
+- Imagens e animações lidas direto da flash, com um decodificador JPEG próprio.
+- Com as telas iguais, uma única transmissão alimenta os dois displays.
+- Sinal da fita de LEDs por I2S com DMA.
+- Botão BOOT com função escolhida na página. Segurado por 10 segundos, volta ao login de fábrica.
+- Página: reconhece a placa e mostra os pinos, as dicas e o diagnóstico dela. Demonstração do T8-C3 em `?demo=c3`.
+- Página: recusa um firmware feito para outra placa.
+
+### Corrigido
+- Página: o espaço livre não era atualizado depois de enviar ou apagar uma animação.
+
 ## 2.0.0 (26/12/2026)
 
 As configurações da versão 1.x são mantidas.

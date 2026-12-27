@@ -143,7 +143,7 @@ a{color:var(--acc)}
     <div class="pill" id="pill"><span class="dot"></span><span id="pillT">Desconectado</span></div>
     <button class="btn sm hide" id="btnOut">Desconectar</button>
   </header>
-  <div id="demoBar" class="demo hide">Modo demonstração: não há placa conectada; tudo o que você vê aqui é simulado.</div>
+  <div id="demoBar" class="demo hide">Modo demonstração: não há placa conectada; tudo o que você vê aqui é simulado. <span id="demoSwap"></span></div>
 
   <!-- Tela de conexão -->
   <section id="viewConnect">
@@ -293,7 +293,7 @@ a{color:var(--acc)}
             <div id="vNo" class="note warn hide">Este firmware não tem animações: atualize o firmware.</div>
             <div class="slots" id="vslots"></div>
             <div class="hint" id="vidFree"></div>
-            <div class="hint">Velocidade real: de 12 a 20 quadros por segundo; com telas diferentes, cada uma mostra menos.</div>
+            <div class="hint" id="txVid">Velocidade real: de 12 a 20 quadros por segundo; com telas diferentes, cada uma mostra menos.</div>
           </div>
         </div>
 
@@ -345,7 +345,7 @@ a{color:var(--acc)}
             <div class="line"><span>Fita ligada</span><span class="sw"><input type="checkbox" id="swLedEn"><i></i></span></div>
             <div class="row">
               <div><label class="f" for="inLedN">Quantidade de LEDs</label><input type="number" id="inLedN" min="1" max="200" inputmode="numeric"></div>
-              <div><label class="f" for="inLedPin">Pino de dados</label><select id="inLedPin"></select><div class="hint">O normal é o pad P24. A lista só tem os pads livres da placa; os pinos da memória ficam de fora de propósito, porque usá-los trava a placa.</div></div>
+              <div><label class="f" for="inLedPin">Pino de dados</label><select id="inLedPin"></select><div class="hint" id="txLedPin">O normal é o pad P24. A lista só tem os pads livres da placa; os pinos da memória ficam de fora de propósito, porque usá-los trava a placa.</div></div>
             </div>
             <div class="row">
               <div><label class="f" for="inLedOrd">Ordem das cores</label><select id="inLedOrd"><option value="0">GRB (a maioria das WS2812B)</option><option value="1">RGB</option><option value="2">BRG</option><option value="3">GBR</option><option value="4">RBG</option><option value="5">BGR</option></select></div>
@@ -403,7 +403,7 @@ a{color:var(--acc)}
             <p class="sub">Define em qual pino da placa está o CS do display 2.</p>
             <label class="f" for="inCs">Pino do CS do display 2</label>
             <select id="inCs"></select>
-            <div class="note warn">Com “em paralelo” (como a placa sai de fábrica) os dois displays mostram sempre a mesma imagem. Para telas diferentes, separe o CS de um dos displays e ligue ao pad P20 (veja o README). Mudar isto reinicia a placa.</div>
+            <div class="note warn" id="txCs">Com “em paralelo” (como a placa sai de fábrica) os dois displays mostram sempre a mesma imagem. Para telas diferentes, separe o CS de um dos displays e ligue ao pad P20 (veja o README). Mudar isto reinicia a placa.</div>
             <div class="row" style="margin-top:12px"><button class="btn" id="btnCs">Aplicar e reiniciar</button></div>
           </div>
           <div class="card">
@@ -424,20 +424,20 @@ a{color:var(--acc)}
           </div>
           <div class="card hide" id="ioCard">
             <h2>Botões e LED da placa</h2>
-            <p class="sub">Os botões S1 e S2 e o LED1 da própria placa. Escolha o que cada um faz.</p>
+            <p class="sub" id="txIo">Os botões S1 e S2 e o LED1 da própria placa. Escolha o que cada um faz.</p>
             <div class="row">
-              <div><label class="f" for="inS1s"><span class="led" id="ledS1"></span>S1, toque curto</label><select id="inS1s"></select></div>
-              <div><label class="f" for="inS1l">S1, segurar</label><select id="inS1l"></select></div>
+              <div><label class="f" for="inS1s"><span class="led" id="ledS1"></span><span id="txS1s">S1</span>, toque curto</label><select id="inS1s"></select></div>
+              <div><label class="f" for="inS1l"><span id="txS1l">S1</span>, segurar</label><select id="inS1l"></select></div>
             </div>
             <div class="row">
               <div><label class="f" for="inS2s"><span class="led" id="ledS2"></span>S2, toque curto</label><select id="inS2s"></select></div>
               <div><label class="f" for="inS2l">S2, segurar</label><select id="inS2l"></select></div>
             </div>
-            <label class="f" for="inL1">LED1</label>
+            <label class="f" for="inL1" id="txL1">LED1</label>
             <select id="inL1"><option value="0">Desligado</option><option value="1">Wi-Fi: aceso conectado, piscando sem conexão</option><option value="2">Aceso com um celular conectado</option><option value="3">Pisca quando chegam seguidores</option><option value="4">Sempre aceso</option><option value="5">Pisca enquanto lê o TikTok</option></select>
-            <div class="line"><span>Inverter o LED1 <span class="hint">(se ele acender quando devia apagar)</span></span><span class="sw"><input type="checkbox" id="swLi"><i></i></span></div>
+            <div class="line"><span>Inverter o LED da placa <span class="hint">(se ele acender quando devia apagar)</span></span><span class="sw"><input type="checkbox" id="swLi"><i></i></span></div>
             <div class="note warn hide" id="ioBusy"></div>
-            <div class="hint">A bolinha ao lado de S1 e S2 acende quando o botão é apertado: serve para testar a ligação. <b>Esqueceu a senha?</b> Segure S1 e S2 juntos por 10 segundos para voltar ao login de fábrica.</div>
+            <div class="hint" id="txIoHint">A bolinha ao lado de S1 e S2 acende quando o botão é apertado: serve para testar a ligação. <b>Esqueceu a senha?</b> Segure S1 e S2 juntos por 10 segundos para voltar ao login de fábrica.</div>
           </div>
           <div class="card">
             <h2>Cópia de segurança</h2>
@@ -521,9 +521,37 @@ const UUID = {
   svc: '7a3c0000-5e1d-4b8a-9c2f-6d4e8b1a30f5', cmd: '7a3c0001-5e1d-4b8a-9c2f-6d4e8b1a30f5',
   evt: '7a3c0002-5e1d-4b8a-9c2f-6d4e8b1a30f5', img: '7a3c0003-5e1d-4b8a-9c2f-6d4e8b1a30f5', ota: '7a3c0004-5e1d-4b8a-9c2f-6d4e8b1a30f5', vid: '7a3c0005-5e1d-4b8a-9c2f-6d4e8b1a30f5'
 };
-const PROTOCOL = 1, FW_LATEST = '2.0.0';      // versão do firmware que acompanha esta página
-const PADS = { 13: 'P20', 4: 'P24', 22: 'S1', 19: 'S2', 18: 'LED1' };     // pads livres da placa
-const pinName = p => PADS[p] ? 'Pad ' + PADS[p] + ' (GPIO' + p + ')' : 'GPIO' + p;
+const PROTOCOL = 1;
+// As placas do projeto. Cada uma diz qual é no campo "bd" da configuração; a original não manda esse campo. "tx" troca os textos da página que falam dos
+// pinos (chave = id do elemento); o que não estiver ali fica com o texto original.
+const BOARDS = {
+  orig: { fw: '2.0.0', chip: 0, name: 'a placa original', bin: 'tiktok_followers_display.ino.bin', flash: 16, psram: 1, low: 15000, fps: 15, cs: 13, led: 18, btn: { 22: 'o botão S1', 19: 'o botão S2' }, ledName: 'o LED1', b1: 'o botão S1', pin: 'pad',
+    names: { 13: 'Pad P20 (GPIO13)', 4: 'Pad P24 (GPIO4)', 22: 'Pad S1 (GPIO22)', 19: 'Pad S2 (GPIO19)', 18: 'Pad LED1 (GPIO18)' }, par: 'igual ao de fábrica', tx: {} },
+  t8c3: { fw: '2.1.0', chip: 5, name: 'o LILYGO T8-C3', bin: 'tiktok_followers_c3.ino.bin', flash: 4, psram: 0, low: 10000, fps: 12, cs: 8, led: 3, btn: { 5: 'o botão S2' }, ledName: 'o LED da placa', b1: 'o botão BOOT', pin: 'pino',
+    names: { 8: 'IO8', 1: 'IO1', 5: 'IO5', 3: 'IO3', 20: 'IO20 (RX0)' }, par: 'um CS só para os dois',
+    tx: {
+      txLedPin: 'O normal é o IO1. A lista só tem os pinos livres da placa: os outros já são usados pelas telas, pela USB ou pela medição da bateria.',
+      txCs: 'Com cada display no seu CS (o display 2 no IO8), cada um pode mostrar uma tela diferente. Em “em paralelo”, com os dois no IO10, eles mostram sempre a mesma imagem. Mudar isto reinicia a placa.',
+      txIo: 'O botão BOOT e o LED verde da placa, e um botão a mais, opcional: ligue-o entre o IO5 e o GND. Escolha o que cada um faz.',
+      txS1s: 'BOOT', txS1l: 'BOOT', txL1: 'LED da placa',
+      txIoHint: 'A bolinha ao lado de BOOT e S2 acende quando o botão é apertado: serve para testar a ligação. <b>Esqueceu a senha?</b> Segure o botão BOOT por 10 segundos para voltar ao login de fábrica.',
+      txVid: 'Velocidade real: até uns 20 quadros por segundo; com telas diferentes, cada uma mostra metade. Nesta placa, as imagens e as animações dividem 384 KB: cabem uns 4 segundos de animação.'
+    } }
+};
+// A Super Mini usa o mesmo firmware do T8-C3; mudam alguns pinos e o LED
+BOARDS.smini = Object.assign({}, BOARDS.t8c3, { fw: '2.2.0', name: 'a ESP32-C3 Super Mini', cs: 3, led: 8, names: { 3: 'IO3', 1: 'IO1', 5: 'IO5', 8: 'IO8', 0: 'IO0', 20: 'IO20' }, tx: Object.assign({}, BOARDS.t8c3.tx, {
+  txLedPin: 'O normal é o IO1. A lista só tem os pinos livres da placa: os outros já são usados pelas telas, pelo botão BOOT ou pela placa ao ligar.',
+  txCs: BOARDS.t8c3.tx.txCs.replace('IO8', 'IO3'), txIo: BOARDS.t8c3.tx.txIo.replace('LED verde', 'LED azul')
+}) });
+const boardOf = c => BOARDS[(c && c.bd) || 'orig'] || BOARDS.orig, board = () => boardOf(S.cfg);
+const pinName = p => board().names[p] || 'GPIO' + p;
+const fmtSize = n => n < 1048576 ? Math.round(n / 1024) + ' KB' : (n / 1048576).toFixed(1).replace('.', ',') + ' MB';
+const TX0 = {};                               // os textos originais, para voltar a eles ao conectar em outra placa
+function applyBoard() {
+  const b = board(); if (applyBoard.now === b) return; applyBoard.now = b;
+  new Set(Object.values(BOARDS).flatMap(x => Object.keys(x.tx))).forEach(id => { const e = $(id); if (TX0[id] === undefined) TX0[id] = e.innerHTML; e.innerHTML = b.tx[id] || TX0[id]; });
+  $('vidFps').value = b.fps;
+}
 let DEMO = /[?&]demo\b/.test(location.search);
 
 /* ===================== Criptografia (WebCrypto) ===================== */
@@ -774,7 +802,8 @@ const BOARD_ERR = {
   write: 'A placa não conseguiu gravar. Tente de novo.',
   hash: 'O arquivo chegou com defeito ao ser enviado. Nada foi alterado; tente de novo.',
   end: 'A placa recusou o arquivo: ele não parece ser um programa válido para ela. Nada foi alterado.',
-  format: 'A placa recusou o arquivo (formato não aceito).'
+  format: 'A placa recusou o arquivo (formato não aceito).',
+  chip: 'Este programa foi feito para outra placa. Nada foi alterado.'
 };
 const boardErr = c => BOARD_ERR[c] || 'A placa não conseguiu concluir. Tente de novo.';
 const nap = ms => new Promise(r => setTimeout(r, ms));
@@ -1159,9 +1188,9 @@ function ledUiRefresh() {
   const set = (id, v) => { const e = $(id); if (document.activeElement !== e) e.value = v; };
   $('swLedEn').checked = !!L.en; set('inLedN', L.n); $('inLedN').max = L.max;
   const sel = $('inLedPin');
-  if (sel.dataset.n !== String(L.pins.length) || sel.dataset.cs !== String(S.cfg ? S.cfg.cs2 : '') + (S.cfg ? S.cfg.mode : '')) {
-    sel.innerHTML = ''; sel.dataset.n = L.pins.length; sel.dataset.cs = String(S.cfg ? S.cfg.cs2 : '') + (S.cfg ? S.cfg.mode : '');
-    L.pins.forEach(p => { const o = new Option(pinName(p) + (p === 22 || p === 19 ? ', desliga o botão' : p === 18 ? ', desliga o LED1' : ''), p); if (S.cfg && S.cfg.cs2 === p) { o.disabled = true; o.text += ' — em uso como CS do display 2'; } sel.add(o); });
+  if (sel.dataset.n !== L.pins.join() || sel.dataset.cs !== String(S.cfg ? S.cfg.cs2 : '') + (S.cfg ? S.cfg.mode : '')) {
+    sel.innerHTML = ''; sel.dataset.n = L.pins.join(); sel.dataset.cs = String(S.cfg ? S.cfg.cs2 : '') + (S.cfg ? S.cfg.mode : '');
+    L.pins.forEach(p => { const o = new Option(pinName(p) + (board().btn[p] ? ', desliga ' + board().btn[p] : p === board().led ? ', desliga ' + board().ledName : ''), p); if (S.cfg && S.cfg.cs2 === p) { o.disabled = true; o.text += ' — em uso como CS do display 2'; } sel.add(o); });
   }
   set('inLedPin', L.pin); set('inLedOrd', L.ord); set('inLedBri', Math.round(L.bri / 2.55)); $('ledBriV').textContent = Math.round(L.bri / 2.55) + '%';
   set('inLedFx', L.fx); set('inLedSp', L.sp); $('ledSpV').textContent = L.sp; set('inLedC1', '#' + L.c1); set('inLedC2', '#' + L.c2); set('inLedGl', L.gl); set('inLedMs', L.ms);
@@ -1296,7 +1325,7 @@ const DRAFT = ['inUser', 'inSrc', 'inUrl', 'inKey', 'inMan', 'inIvN', 'inIvU', '
 const saved = (...ids) => ids.forEach(id => { delete $(id).dataset.draft; });
 function bindDrafts() { DRAFT.forEach(id => ['input', 'change'].forEach(ev => $(id).addEventListener(ev, () => { $(id).dataset.draft = '1'; }))); }
 function renderCfg() {
-  const c = S.cfg; S.mode = c.mode;
+  const c = S.cfg; S.mode = c.mode; applyBoard();
   const set = (id, v) => { const e = $(id); if (document.activeElement !== e && !e.dataset.draft) e.value = v; };
   set('inUser', hexStr(c.u)); set('inSrc', c.src); set('inUrl', hexStr(c.url)); set('inKey', hexStr(c.key)); set('inMan', c.man);
   const sv = +$('inSrc').value; $('srcCustom').classList.toggle('hide', sv !== 1); $('srcMan').classList.toggle('hide', sv !== 2); $('srcTikHint').classList.toggle('hide', sv !== 0);
@@ -1304,17 +1333,17 @@ function renderCfg() {
   $('ivHint').textContent = 'Mínimo de ' + c.miniv + ' segundos. Intervalos curtos demais podem fazer o TikTok bloquear a placa.';
   set('inWpm', c.wpm === 2 ? 2 : 0); set('inNum', c.num); set('inCmp', c.cmp); set('inBri', c.bri); $('briV').textContent = c.bri + '%'; $('swAnim').checked = !!c.anim; $('swWen').checked = !!c.wen;
   set('inName', hexStr(c.h));
-  const sel = $('inCs'); if (!sel.options.length || sel.dataset.n !== String(c.csopt.length)) {
-    sel.innerHTML = ''; sel.dataset.n = c.csopt.length; const o0 = new Option('Em paralelo com o display 1 (igual ao de fábrica)', -1); sel.add(o0);
-    c.csopt.forEach(p => sel.add(new Option(pinName(p) + (p === 13 ? ', recomendado' : ''), p)));
+  const sel = $('inCs'); if (!sel.options.length || sel.dataset.n !== c.csopt.join()) {
+    sel.innerHTML = ''; sel.dataset.n = c.csopt.join(); const o0 = new Option('Em paralelo com o display 1 (' + board().par + ')', -1); sel.add(o0);
+    c.csopt.forEach(p => sel.add(new Option(pinName(p) + (p === board().cs ? ', recomendado' : ''), p)));
   }
   syncCsPins();
   set('inCs', c.cs2);
   $('nSlots').textContent = c.nslots; $('fsWarn').classList.toggle('hide', !!c.fs);
   $('fwInfo').textContent = 'Firmware ' + c.fw + ' · protocolo ' + c.v + (c.v !== PROTOCOL ? ' (diferente da página: ' + PROTOCOL + ')' : '');
   $('pwBar').classList.toggle('hide', !c.df);
-  const ver = v => String(v).split('.').reduce((a, x) => a * 1000 + (parseInt(x, 10) || 0), 0), old = /^\d/.test(c.fw) && ver(c.fw) < ver(FW_LATEST);
-  $('fwBar').classList.toggle('hide', !old); if (old) $('fwBar').textContent = 'A placa está com o firmware ' + c.fw + '. Esta página acompanha a versão ' + FW_LATEST + ': atualize em Dispositivo → Atualização do firmware para ter todos os recursos e correções.';
+  const ver = v => String(v).split('.').reduce((a, x) => a * 1000 + (parseInt(x, 10) || 0), 0), old = /^\d/.test(c.fw) && ver(c.fw) < ver(board().fw);
+  $('fwBar').classList.toggle('hide', !old); if (old) $('fwBar').textContent = 'A placa está com o firmware ' + c.fw + '. Esta página acompanha a versão ' + board().fw + ': atualize em Dispositivo → Atualização do firmware para ter todos os recursos e correções.';
   const ws = hexStr(c.ws);
   $('wifiNow').className = 'note ' + (ws ? 'ok' : 'warn'); $('wifiNow').textContent = ws ? 'Rede salva: ' + ws + (c.wp ? ' (com senha)' : ' (aberta)') : 'Nenhuma rede configurada.';
   set('inSsid', ws);
@@ -1363,13 +1392,14 @@ function renderStat() {
   renderDiag(s);
 }
 const WIFI_WHY = [null, 'A senha do Wi-Fi parece errada: digite de novo na aba Wi-Fi.', 'A rede não foi encontrada: confira o nome, se o roteador está perto e se ele tem 2,4 GHz (a placa não usa 5 GHz).', 'O roteador não aceitou a conexão. A placa continua tentando.'];
-// Motivo de cada reinício (códigos do ESP32): 1 energia, 2 botão, 3 software, 4 erro de programa, 5-7 travou (watchdog), 8 espera, 9 queda de tensão
+// Motivo de cada reinício (códigos do ESP32): 1 energia, 2 botão, 3 software, 4 erro de programa, 5-7 travou (watchdog), 8 espera, 9 e 14 queda de tensão, 11 e 12 USB, 15 travou
 const RST_TXT = { 1: ['Ligou a energia (normal)', 0], 2: ['Botão de reset (normal)', 0], 3: ['Reinício pedido pelo programa (normal)', 0], 4: ['Erro no programa: travou e reiniciou', 1],
-  5: ['Travou e o vigia reiniciou a placa', 1], 6: ['Travou e o vigia reiniciou a placa', 1], 7: ['Travou e o vigia reiniciou a placa', 1], 8: ['Saiu do modo de espera (normal)', 0], 9: ['Queda de tensão: a alimentação não aguentou', 1] };
+  5: ['Travou e o vigia reiniciou a placa', 1], 6: ['Travou e o vigia reiniciou a placa', 1], 7: ['Travou e o vigia reiniciou a placa', 1], 8: ['Saiu do modo de espera (normal)', 0], 9: ['Queda de tensão: a alimentação não aguentou', 1],
+  11: ['Reiniciada pela USB, na gravação ou no monitor serial (normal)', 0], 12: ['Reiniciada pela USB (normal)', 0], 14: ['Queda de tensão: a alimentação não aguentou', 1], 15: ['Erro no programa: travou e reiniciou', 1] };
 let diagText = '';
 function renderDiag(s) {
   if (!s || s.hl === undefined) { kvFill($('diagKv'), [['Diagnóstico', 'Esta versão da placa não informa. Atualize o firmware.']]); return; }
-  const kb = n => Math.round(n / 1024) + ' KB';
+  const kb = n => Math.round(n / 1024) + ' KB', b = board();
   const rs = Array.isArray(s.rs) ? s.rs : [];
   const bad = rs.filter(r => (RST_TXT[r[0]] || [0, 0])[1]).length;
   const rows = [];
@@ -1380,18 +1410,18 @@ function renderDiag(s) {
   });
   if (s.rb) rows.push(['Atualização pelo ar', 'a última não funcionou e foi desfeita: a placa voltou para a versão anterior']);
   rows.push(['Memória livre', kb(s.heap) + ' (maior bloco ' + kb(s.hl) + ' · mínima já vista ' + kb(s.hm) + ')']);
-  rows.push(['Memória externa (PSRAM)', s.pt ? Math.round(s.pt / 1048576) + ' MB (livre ' + (Math.round(s.psram / 1048576 * 10) / 10).toString().replace('.', ',') + ' MB)' : 'NÃO ENCONTRADA']);
-  rows.push(['Flash', s.fm + ' MB' + (s.fm < 16 ? ' (esperado: 16 MB)' : '')]);
+  if (b.psram) rows.push(['Memória externa (PSRAM)', s.pt ? Math.round(s.pt / 1048576) + ' MB (livre ' + (Math.round(s.psram / 1048576 * 10) / 10).toString().replace('.', ',') + ' MB)' : 'NÃO ENCONTRADA']);
+  rows.push(['Flash', s.fm + ' MB' + (s.fm < b.flash ? ' (esperado: ' + b.flash + ' MB)' : '')]);
   if (Array.isArray(s.sk)) rows.push(['Pilha livre (principal · rede · LEDs)', s.sk.map(v => v + ' B').join(' · ')]);
   kvFill($('diagKv'), rows);
   diagText = 'Firmware ' + (S.cfg ? S.cfg.fw : '?') + ', ligada há ' + dur(s.up) + '\n' + rows.map(r => r[0] + ': ' + r[1]).join('\n');
   // Frases de ajuda: dizem onde procurar o problema, sem jargão
   const tips = [], last = rs.slice(0, 3).map(r => r[0]);
-  if (!s.pt) tips.push('A memória externa (PSRAM) não foi encontrada. Na Arduino IDE use Ferramentas → PSRAM → “Enabled” e grave de novo. Sem ela a placa fica instável e reinicia.');
-  if (s.fm && s.fm < 16) tips.push('A flash foi gravada com tamanho menor que 16 MB. Na Arduino IDE use Ferramentas → Flash Size → 16MB e o esquema de partições personalizado (partitions.csv).');
-  if (last.includes(9)) tips.push('Houve queda de tensão: a alimentação não aguentou um pico de consumo. Confira a fonte, os cabos e as emendas. Se a fita de LEDs usa a mesma fonte, reduza o limite de corrente na aba LEDs ou alimente-a separada.');
-  if (last.some(c => c >= 4 && c <= 7)) tips.push('A placa travou e reiniciou. Toque em “Copiar diagnóstico” e envie o texto a quem cuida do projeto: ele traz o ponto exato do programa onde ela parou.');
-  if (s.hm < 15000) tips.push('A memória interna já chegou a ficar muito baixa. Desligue as animações para testar e envie o diagnóstico a quem cuida do projeto.');
+  if (b.psram && !s.pt) tips.push('A memória externa (PSRAM) não foi encontrada. Na Arduino IDE use Ferramentas → PSRAM → “Enabled” e grave de novo. Sem ela a placa fica instável e reinicia.');
+  if (s.fm && s.fm < b.flash) tips.push('A flash foi gravada com tamanho menor que ' + b.flash + ' MB. Na Arduino IDE use Ferramentas → Flash Size → ' + b.flash + 'MB e o esquema de partições personalizado (partitions.csv).');
+  if (last.includes(9) || last.includes(14)) tips.push('Houve queda de tensão: a alimentação não aguentou um pico de consumo. Confira a fonte, os cabos e as emendas. Se a fita de LEDs usa a mesma fonte, reduza o limite de corrente na aba LEDs ou alimente-a separada.');
+  if (last.some(c => (c >= 4 && c <= 7) || c === 15)) tips.push('A placa travou e reiniciou. Toque em “Copiar diagnóstico” e envie o texto a quem cuida do projeto: ele traz o ponto exato do programa onde ela parou.');
+  if (s.hm < b.low) tips.push('A memória interna já chegou a ficar muito baixa. Desligue as animações para testar e envie o diagnóstico a quem cuida do projeto.');
   const dn = $('diagNote'); dn.classList.toggle('hide', !tips.length); dn.textContent = ''; tips.forEach(t => { const e = document.createElement('div'); e.textContent = t; dn.appendChild(e); });
 }
 function crashRows() {
@@ -1413,11 +1443,11 @@ function ioFlush() { const ks = Object.keys(ioPend); if (!ks.length) return; sen
 function setIo(k, v) { if (!S.io) return; S.io[k] = +v; ioPend[k] = +v; clearTimeout(ioTimer); ioTimer = setTimeout(ioFlush, 150); }
 const IO_SEL = { inS1s: 's1s', inS1l: 's1l', inS2s: 's2s', inS2l: 's2l', inL1: 'l1' };
 function renderIo() {
-  const o = S.io; $('ioCard').classList.toggle('hide', !o); if (!o) return;
+  const o = S.io, b = board(); $('ioCard').classList.toggle('hide', !o); if (!o) return;
   for (const id in IO_SEL) if (document.activeElement !== $(id)) $(id).value = o[IO_SEL[id]];
   $('swLi').checked = !!o.li;
-  const off = [[o.f1, 'o botão S1', ['inS1s', 'inS1l']], [o.f2, 'o botão S2', ['inS2s', 'inS2l']], [o.f3, 'o LED1', ['inL1']]].filter(x => { x[2].forEach(id => { $(id).disabled = !x[0]; }); return !x[0]; }).map(x => x[1]);
-  $('ioBusy').classList.toggle('hide', !off.length); $('ioBusy').textContent = off.length ? 'Sem efeito agora: ' + off.join(' e ') + '. O pad está sendo usado pela fita de LEDs ou pelo display 2.' : '';
+  const off = [[o.f1, b.b1, ['inS1s', 'inS1l']], [o.f2, 'o botão S2', ['inS2s', 'inS2l']], [o.f3, b.ledName, ['inL1']]].filter(x => { x[2].forEach(id => { $(id).disabled = !x[0]; }); return !x[0]; }).map(x => x[1]);
+  $('ioBusy').classList.toggle('hide', !off.length); $('ioBusy').textContent = off.length ? 'Sem efeito agora: ' + off.join(' e ') + '. O ' + b.pin + ' está sendo usado pela fita de LEDs ou pelo display 2.' : '';
 }
 function bindIo() {
   ['inS1s', 'inS1l', 'inS2s', 'inS2l'].forEach(id => ACTIONS.forEach((t, i) => $(id).add(new Option(t, i))));
@@ -1680,6 +1710,10 @@ async function pickOta(f) {
   if (/merged|bootloader|partitions/i.test(f.name)) { info.textContent = 'Este arquivo não serve: use o “.ino.bin” simples (só o aplicativo).'; return; }
   const buf = new Uint8Array(await f.arrayBuffer());
   if (buf.length < 65536 || buf[0] !== 0xE9) { info.textContent = 'Este arquivo não parece ser um programa para esta placa. Use o “.ino.bin” gerado pela Arduino IDE.'; return; }
+  // Bytes 12 e 13: o chip para o qual o programa foi compilado. As duas placas com ESP32-C3 têm o mesmo chip: o que as separa é o texto "bd" que o firmware traz
+  const b = board(), m = /"fw":"([\d.]+)","bd":"(\w+)"/.exec(new TextDecoder('latin1').decode(buf)), other = m && BOARDS[m[2]] && BOARDS[m[2]] !== b ? BOARDS[m[2]] : null;
+  if ((buf[12] | buf[13] << 8) !== b.chip) { info.textContent = 'Este programa foi feito para outra placa. Para esta, use o arquivo “' + b.bin + '”.'; return; }
+  if (other) { info.textContent = 'Este programa foi compilado para ' + other.name + ', e esta placa é ' + b.name + '. Na Arduino IDE, escolha a placa certa e exporte de novo.'; return; }
   const max = S.cfg && S.cfg.otamax;
   if (S.cfg && !S.cfg.ota) { info.textContent = 'O firmware atual da placa não tem OTA: grave por cabo uma vez.'; return; }
   if (max && buf.length > max) { info.textContent = 'Este arquivo é grande demais para a atualização da placa.'; return; }
@@ -1723,6 +1757,7 @@ const VID_MAX_FRAME = 60000;
 function renderVSlots() {
   const box = $('vslots'); if (!box) return;
   const n = S.cfg ? (S.cfg.vid ? S.cfg.nvids : 0) : 0; $('vNo').classList.toggle('hide', !S.cfg || !!S.cfg.vid);
+  $('vidFree').textContent = S.stat && S.stat.fsf != null ? 'Espaço livre na memória da placa: ' + fmtSize(S.stat.fsf) : '';
   const vd = (S.stat && S.stat.vd) || [];
   const sig = JSON.stringify(vd) + n + Object.keys(vidThumb).join();
   if (box.dataset.sig === sig) return; box.dataset.sig = sig; box.innerHTML = '';
@@ -1731,14 +1766,13 @@ function renderVSlots() {
     const th = document.createElement('div'); th.className = 'th';
     if (v[0] && vidThumb[i] && vidThumb[i].src) { const im = new Image(); im.src = vidThumb[i].src; th.appendChild(im); } else th.innerHTML = '<span style="color:var(--mut);font-size:.8rem">' + (v[0] ? 'na placa' : 'vazia') + '</span>';
     w.appendChild(th);
-    const sm = document.createElement('small'); sm.textContent = 'Animação ' + i + (v[0] ? ' · ' + (v[0] / v[1]).toFixed(1) + ' s · ' + v[1] + ' fps · ' + (v[2] / 1048576).toFixed(1) + ' MB' : ''); w.appendChild(sm);
+    const sm = document.createElement('small'); sm.textContent = 'Animação ' + i + (v[0] ? ' · ' + (v[0] / v[1]).toFixed(1) + ' s · ' + v[1] + ' fps · ' + fmtSize(v[2]) : ''); w.appendChild(sm);
     const r = document.createElement('div'); r.className = 'row'; r.style.gap = '6px';
     const up = document.createElement('button'); up.className = 'btn sm'; up.textContent = 'Enviar'; up.onclick = () => openVidModal(i);
     const del = document.createElement('button'); del.className = 'btn sm dng'; del.textContent = 'Apagar'; del.disabled = !v[0];
     del.onclick = () => { send('viddel s=' + i); try { localStorage.removeItem('tkvid' + i); } catch (e) { } delete vidThumb[i]; setSlotLocal('vid', i, [0, 0, 0]); send('status'); };
     r.appendChild(up); r.appendChild(del); w.appendChild(r); box.appendChild(w);
   }
-  $('vidFree').textContent = S.stat && S.stat.fsf != null ? 'Espaço livre na memória da placa: ' + (S.stat.fsf / 1048576).toFixed(1) + ' MB' : '';
 }
 let vidSlot = 0, vidBytes = null, vidMeta = null, vidRun = null, vidBusy = false;
 function openVidModal(slot) {
@@ -1788,7 +1822,7 @@ async function convertVid() {
   if (vidBusy) return; vidBusy = true; vidBytes = null; $('vidSend').disabled = true;
   const opt = { fps: +$('vidFps').value, q: +$('vidQ').value / 100, fit: $('vidFit').value, maxSec: Math.max(1, Math.min(120, +$('vidMax').value || 8)) };
   const old = (S.stat && S.stat.vd && S.stat.vd[vidSlot - 1]) ? S.stat.vd[vidSlot - 1][2] : 0;
-  const free = ((S.stat && S.stat.fsf) || 0) + old - 70000;
+  const free = ((S.stat && S.stat.fsf) || 0) + old - ((S.cfg && S.cfg.rsv) || 70000);           // a folga de que o sistema de arquivos da placa precisa
   const bar = $('vidBar'), fill = bar.firstChild; bar.classList.remove('hide'); fill.style.width = '0'; $('vidStep').textContent = 'Convertendo…'; $('vidConv').disabled = true;
   try {
     const r = await mediaToFrames(f, opt, free > 0 ? free : 0, x => { fill.style.width = Math.round(x * 100) + '%'; });
@@ -1796,7 +1830,7 @@ async function convertVid() {
     vidBytes = buildTkv(r.frames, opt.fps);
     const bm = await createImageBitmap(new Blob([r.frames[0]], { type: 'image/jpeg' })); const pc = $('vidPrev').getContext('2d'); pc.clearRect(0, 0, 240, 240); pc.drawImage(bm, 0, 0);
     vidMeta = { frames: r.frames.length, fps: opt.fps, thumb: $('vidPrev').toDataURL('image/jpeg', 0.6) };
-    $('vidInfo').textContent = r.frames.length + ' quadros · ' + (r.frames.length / opt.fps).toFixed(1) + ' s · ' + (vidBytes.length / 1048576).toFixed(2) + ' MB' + (r.cut ? ' (cortada para caber no espaço livre)' : '');
+    $('vidInfo').textContent = r.frames.length + ' quadros · ' + (r.frames.length / opt.fps).toFixed(1) + ' s · ' + fmtSize(vidBytes.length) + (r.cut ? ' (cortada para caber no espaço livre)' : '');
     $('vidStep').textContent = 'Pronto para enviar.'; $('vidSend').disabled = false;
   } catch (e) { $('vidStep').textContent = ''; toast(friendly(e), 'err'); }
   finally { vidBusy = false; $('vidConv').disabled = false; bar.classList.add('hide'); }
@@ -1901,17 +1935,19 @@ function bind() {
 
 /* ===================== Modo demonstração (placa simulada, com a mesma criptografia) ===================== */
 function startDemo() {
-  $('demoBar').classList.remove('hide');
+  const dm = (/[?&]demo=(c3|mini)\b/.exec(location.search) || [])[1], bd = { c3: 't8c3', mini: 'smini' }[dm], c3 = !!bd, B = BOARDS[bd || 'orig'], pins = bd === 'smini' ? [3, 1, 5, 8, 0, 20] : c3 ? [8, 1, 5, 3, 20] : [13, 4, 22, 19, 18];
+  $('demoBar').classList.remove('hide'); $('demoSwap').innerHTML = 'Ver como fica ' + [['?demo', 'na placa original', ''], ['?demo=c3', 'no LILYGO T8-C3', 'c3'], ['?demo=mini', 'na ESP32-C3 Super Mini', 'mini']].filter(x => x[2] !== (dm || '')).map(x => '<a href="' + x[0] + '">' + x[1] + '</a>').join(' ou ') + '.';
   let dsalt = null; try { dsalt = localStorage.getItem('tkdisp.demosalt'); } catch (e) { }
   if (!dsalt) { dsalt = toHex(crypto.getRandomValues(new Uint8Array(16))); try { localStorage.setItem('tkdisp.demosalt', dsalt); } catch (e) { } }
   const dev = { salt: dsalt, user: 'admin', K: null, nonce: '', fails: 0 };
-  const cfg = { t: 'cfg', v: 1, fw: FW_LATEST, u: strHex('nome.do.perfil'), src: 0, url: strHex('https://exemplo.com/api/{u}'), key: strHex('followerCount'), iv: 300, miniv: 15, man: 12345, mode: 0, cs2: 13, df: 1, bri: 100, num: 1, cmp: 0, anim: 1, wen: 1, ws: strHex('MinhaRede'), wp: 1, csopt: [13, 4, 22, 19, 18], h: strHex('TikTok-Display'), fs: 1, nslots: 4, ota: 1, otamax: 3014656, vid: 1, nvids: 4 };
+  const cfg = { t: 'cfg', v: 1, fw: B.fw, u: strHex('nome.do.perfil'), src: 0, url: strHex('https://exemplo.com/api/{u}'), key: strHex('followerCount'), iv: 300, miniv: 15, man: 12345, mode: 0, cs2: B.cs, df: 1, bri: 100, num: 1, cmp: 0, anim: 1, wen: 1, ws: strHex('MinhaRede'), wp: 1, csopt: pins, h: strHex('TikTok-Display'), fs: 1, nslots: 4, ota: 1, otamax: c3 ? 1835008 : 3014656, vid: 1, nvids: 4 };
+  if (c3) { cfg.bd = bd; cfg.rsv = 4096; }
   const disp = [Object.assign({}, DEF_DISP), Object.assign({}, DEF_DISP)];
   let vidM = null, otaM = null, val = 1284560, ims = [[0, 0], [0, 0], [0, 0], [0, 0]], up = null, wifi = null, authed = false;
   const vds = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
   const over = {};   // permite simular situações (erros) no modo demonstração
-  const stat = () => Object.assign({ vd: vds, fsf: 9000000, t: 'stat', w: 3, ip: '192.168.0.42', rssi: -58, val, have: 1, ago: 12, err: 0, http: 200, nx: 288, wr: 0, sm: 0, rb: 0, ok: 7, fail: 0, heap: 91000, psram: 7000000, hl: 52000, hm: 61000, pt: 8388608, fm: 16, sk: [9800, 7600, 3100], nb: 3, rs: [[1, 0, 0], [3, 820, 64000], [1, 0, 0]], up: 4000, im: ims }, over);
-  const led = { t: 'led', en: 1, n: 30, max: 200, pin: 4, ord: 0, bri: 60, fx: 2, sp: 5, rev: 0, cel: 1, c1: 'fe2c55', c2: '000000', gl: 10000, ms: 1000, ma: 2000, gm: 1, pins: [13, 4, 22, 19, 18], safe: 0 };
+  const stat = () => Object.assign({ vd: vds, fsf: c3 ? 393216 - vds.reduce((a, v) => a + Math.ceil(v[2] / 4096) * 4096, 0) : 9000000, t: 'stat', w: 3, ip: '192.168.0.42', rssi: -58, val, have: 1, ago: 12, err: 0, http: 200, nx: 288, wr: 0, sm: 0, rb: 0, ok: 7, fail: 0, heap: 91000, psram: c3 ? 0 : 7000000, hl: 52000, hm: c3 ? 38000 : 61000, pt: c3 ? 0 : 8388608, fm: B.flash, sk: [9800, 7600, 3100], nb: 3, rs: [[1, 0, 0], [3, 820, 64000], [1, 0, 0]], up: 4000, im: ims }, over);
+  const led = { t: 'led', en: 1, n: 30, max: 200, pin: c3 ? 1 : 4, ord: 0, bri: 60, fx: 2, sp: 5, rev: 0, cel: 1, c1: 'fe2c55', c2: '000000', gl: 10000, ms: 1000, ma: 2000, gm: 1, pins, safe: 0 };
   const dia = { t: 'dia', v: 48250, s0: 0, s1: 0, alt: 6, ic: 1, uc: 0, cel: 1, gl: 100000, ms: 1000, col: '5ee7ff', lb: strHex('diamantes') };
   const io = { t: 'io', s1s: 2, s1l: 1, s2s: 4, s2l: 3, l1: 1, li: 0, f1: 1, f2: 1, f3: 1 };
   let crash = { t: 'crash', have: 0 };
@@ -1955,10 +1991,10 @@ function startDemo() {
       else if (verb === 'name') { cfg.h = args.h; em({ t: 'name', ok: 1 }); em(cfg); }
       else if (verb === 'ota') {
         const ok = args.r === await hmacHex(dev.K, 'ota|' + dev.nonce + '|' + args.s + '|' + args.h); dev.nonce = '';
-        if (!ok) em({ t: 'ota', st: 'err', err: 'creds' }); else { otaM = { size: +args.s, hash: args.h, got: 0, parts: [] }; em({ t: 'ota', st: 'ready', chunk: 500, win: 16384 }); }
+        if (!ok) em({ t: 'ota', st: 'err', err: 'creds' }); else { otaM = { size: +args.s, hash: args.h, got: 0, parts: [] }; em({ t: 'ota', st: 'ready', chunk: 500, win: c3 ? 8192 : 16384 }); }
       }
       else if (verb === 'ota_abort') { otaM = null; }
-      else if (verb === 'vid') { vidM = { slot: +args.s, size: +args.n, f: +args.f, fps: +args.r, got: 0, parts: [] }; em({ t: 'vid', st: 'ready', chunk: 500, win: 16384 }); }
+      else if (verb === 'vid') { vidM = { slot: +args.s, size: +args.n, f: +args.f, fps: +args.r, got: 0, parts: [] }; em({ t: 'vid', st: 'ready', chunk: 500, win: c3 ? 8192 : 16384 }); }
       else if (verb === 'vid_abort') { vidM = null; }
       else if (verb === 'viddel') { vds[+args.s - 1] = [0, 0, 0]; em(stat()); }
       else if (verb === 'img') { up = { s: +args.s, w: +args.w, h: +args.h, got: 0 }; em({ t: 'img', st: 'ready', chunk: 240 }); }
@@ -1968,7 +2004,7 @@ function startDemo() {
     writeOta: async b => {
       if (!otaM) return; const off = b[0] | (b[1] << 8) | (b[2] << 16) | (b[3] << 24); if (off !== otaM.got) { em({ t: 'ota', st: 'err', err: 'order' }); otaM = null; return; }
       otaM.parts.push(b.slice(4)); const prev = otaM.got; otaM.got += b.length - 4;
-      if (Math.floor(otaM.got / 16384) > Math.floor(prev / 16384) || otaM.got === otaM.size) em({ t: 'ota', st: 'ack', off: otaM.got });
+      if (Math.floor(otaM.got / 4096) > Math.floor(prev / 4096) || otaM.got === otaM.size) em({ t: 'ota', st: 'ack', off: otaM.got });
       if (otaM.got === otaM.size) {
         const all = new Uint8Array(otaM.size); let o = 0; otaM.parts.forEach(x => { all.set(x, o); o += x.length; });
         const hash = toHex(await sha256(all)); window.__demo.ota = { ok: hash === otaM.hash, size: otaM.size }; em(hash === otaM.hash ? { t: 'ota', st: 'done' } : { t: 'ota', st: 'err', err: 'hash' }); otaM = null;
@@ -1977,7 +2013,7 @@ function startDemo() {
     writeVid: async b => {
       if (!vidM) return; const off = b[0] | (b[1] << 8) | (b[2] << 16) | (b[3] << 24); if (off !== vidM.got) { em({ t: 'vid', st: 'err', err: 'order' }); vidM = null; return; }
       vidM.parts.push(b.slice(4)); const prev = vidM.got; vidM.got += b.length - 4;
-      if (Math.floor(vidM.got / 16384) > Math.floor(prev / 16384) || vidM.got === vidM.size) em({ t: 'vid', st: 'ack', off: vidM.got });
+      if (Math.floor(vidM.got / 4096) > Math.floor(prev / 4096) || vidM.got === vidM.size) em({ t: 'vid', st: 'ack', off: vidM.got });
       if (vidM.got === vidM.size) {
         const all = new Uint8Array(vidM.size); let o = 0; vidM.parts.forEach(x => { all.set(x, o); o += x.length; });
         const ok = all[0] === 0x54 && all[1] === 0x4B && all[2] === 0x56 && all[3] === 0x31 && (all[4] | (all[5] << 8)) === vidM.f;
