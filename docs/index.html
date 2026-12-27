@@ -126,8 +126,8 @@ details.sec .in{padding:2px 14px 14px}
 a{color:var(--acc)}
 .chk{display:flex;align-items:center;gap:9px;font-size:.86rem;color:var(--mut);margin-top:12px}
 .pwrap{position:relative}.pwrap input{padding-right:84px}.pweye{position:absolute;right:6px;top:50%;transform:translateY(-50%);background:rgba(255,255,255,.08);border:1px solid var(--line);color:inherit;border-radius:8px;font:inherit;font-size:.74rem;padding:5px 9px;cursor:pointer}.pweye:hover{background:rgba(255,255,255,.16)}
-.themes{display:flex;gap:10px;overflow-x:auto;padding:6px 2px 10px;scrollbar-width:thin}.themes button{flex:0 0 auto;background:none;border:1px solid transparent;border-radius:12px;padding:6px;cursor:pointer;color:var(--mut);font-size:.74rem;text-align:center}.themes button:hover,.themes button:focus-visible{border-color:var(--acc);color:var(--tx)}
-.themes canvas{display:block;width:74px;height:74px;border-radius:50%;margin:0 auto 5px;background:#000}
+.themesBox{container-type:inline-size}.themes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px 4px;padding:6px 0 10px}@container(min-width:600px){.themes{grid-template-columns:repeat(8,minmax(0,1fr))}}@container(max-width:270px){.themes button{font-size:.64rem!important}}.themes button{min-width:0;background:none;border:1px solid transparent;border-radius:12px;padding:6px 0;cursor:pointer;color:var(--mut);font-size:.74rem;text-align:center}.themes button:hover,.themes button:focus-visible{border-color:var(--acc);color:var(--tx)}
+.themes canvas{display:block;width:74px;max-width:100%;height:auto;aspect-ratio:1;border-radius:50%;margin:0 auto 5px;background:#000}
 .led{display:inline-block;width:10px;height:10px;border-radius:50%;background:#444;margin-right:7px;vertical-align:middle}.led.on{background:var(--ok);box-shadow:0 0 9px var(--ok)}
 .btn:focus-visible,nav.tabs button:focus-visible,.seg button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -257,7 +257,7 @@ a{color:var(--acc)}
           <div class="card">
             <div class="line"><div><h2 id="edTitle">Aparência</h2><p class="sub" style="margin:0" id="edSub"></p></div><button class="btn sm dng" id="btnResetD">Restaurar padrão</button></div>
             <label class="f" style="margin-top:14px">Temas prontos <span class="hint">(mudam cores, fontes e posições; mantêm textos, imagens, animação e meta)</span></label>
-            <div class="themes" id="themes"></div>
+            <div class="themesBox"><div class="themes" id="themes"></div></div>
             <div id="editor"></div>
           </div>
         </div>

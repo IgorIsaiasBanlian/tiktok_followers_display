@@ -10,6 +10,7 @@ Só para as placas com ESP32-C3. O firmware da placa original continua na 2.0.0.
 
 ### Mudou
 - A pasta `tiktok_followers_t8c3` agora se chama `tiktok_followers_c3`.
+- Página: os 8 temas prontos aparecem todos de uma vez, sem barra de rolagem horizontal. Em telas estreitas, em duas linhas de quatro.
 
 ## 2.1.0 (27/12/2026)
 
