@@ -39,17 +39,17 @@
   along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
   Hardware alvo: LILYGO T8-C3 ou ESP32-C3 Super Mini (as duas com 4 MB de flash e sem PSRAM), com dois displays redondos
-  "LL-CARDIS-D V1.1" (GC9A01, 240x240). As letras são as impressas na plaquinha do display:
+  "LL-CARDIS-D V1.1" (GC9A01, 240x240). As letras são as impressas na plaquinha do display. CUIDADO: o fio VERMELHO é o GND:
 
-                                        T8-C3     Super Mini
-      3   (alimentação)                 3V3       3.3
-      G   (terra)                       GND       G
-      R   (reset)                       IO4       4
-      D   (dados, MOSI)                 IO7       7
-      C   (clock, SCK)                  IO6       6
-      DC                                IO2       2
-      CS  do display 1                  IO10      10
-      CS  do display 2                  IO8       3
+                            fio         T8-C3     Super Mini
+      3   (alimentação)     cinza       3V3       3.3
+      G   (terra)           VERMELHO    GND       G
+      R   (reset)           branco      IO4       4
+      D   (dados, SDA/MOSI) azul        IO7       7
+      C   (clock, SCL/SCK)  laranja     IO6       6
+      DC  (comando ou dado) preto       IO2       2
+      CS  do display 1      amarelo     IO10      10
+      CS  do display 2      amarelo     IO8       3
       Fita de LEDs (dados)              IO1       1
       Botão S1 (é o BOOT da placa)      IO9       9
       Botão S2 (opcional, até o GND)    IO5       5

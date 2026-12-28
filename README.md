@@ -208,11 +208,29 @@ A página deixa trocar o pino da fita e o do CS do display 2 por qualquer um que
 
 ## Ligações
 
+### Fios dos displays nas placas C3
+
+Pinagem do `LL-CARDIS-D V1.1`, testada no display real. As letras são as impressas na plaquinha dele.
+
+| Letra | Fio | Função | T8-C3 | Super Mini |
+|---|---|---|---|---|
+| **3** | cinza | alimentação, 3,3 V | 3V3 | 3.3 |
+| **G** | **vermelho** | GND | GND | G |
+| **R** | branco | RST | IO4 | 4 |
+| **D** | azul | SDA (MOSI) | IO7 | 7 |
+| **C** | laranja | SCL (SCK) | IO6 | 6 |
+| **DC** | preto | DC | IO2 | 2 |
+| **CS** do display 1 | amarelo | CS | IO10 | 10 |
+| **CS** do display 2 | amarelo | CS | IO8 | 3 |
+
+> [!CAUTION]
+> As cores não seguem o costume: o fio **vermelho é o GND**, e o **preto é o DC**. Ligar o vermelho no 3,3 V inverte a alimentação e pode queimar o display. Confira sempre pela letra.
+
 ### Displays no T8-C3
 
 ![Pinos do T8-C3, com a antena para cima, e as letras da plaquinha dos displays. Os mesmos fios para os dois displays: 3 no 3V3, G no GND, R no IO4, D no IO7, C no IO6 e DC no IO2. Um fio para cada: o CS do display 1 no IO10 e o CS do display 2 no IO8. A fita usa o IO1, e o botão S2, opcional, o IO5](imagens/ligacao-t8c3.png)
 
-- As letras são as impressas na plaquinha dos displays. Todos os fios vão aos **dois** displays, menos o CS: cada um tem o seu.
+- As cores do desenho são as dos fios. Todos vão aos **dois** displays, menos o CS: cada um tem o seu.
 - Use fios curtos, de até uns 15 cm. Se a imagem falhar, reduza `SPI_FREQ_HZ` para `20000000`.
 - O **botão S2** é opcional: ligue-o entre o IO5 e o GND, sem resistor.
 
@@ -238,7 +256,7 @@ De fábrica os dois conectores estão em paralelo, então os displays mostram a 
 
 ![O fio CS do display 2 é separado do CS original da placa e ligado ao pad P20 (GPIO13); os outros sinais continuam compartilhados](imagens/ligacao-displays.png)
 
-1. Solte ou isole o fio **CS** de um dos conectores. Esse passa a ser o display 2.
+1. Solte ou isole o fio **CS** (amarelo) de um dos conectores. Esse passa a ser o display 2.
 2. Ligue esse fio ao pad **P20**.
 3. Na página, escolha **Telas → Diferentes**.
 
@@ -446,7 +464,7 @@ Uma tela inteira ocupa 115 KB, e estas placas não têm PSRAM. Guardar as duas t
 | "Modo seguro" na tela | A placa reiniciou por defeito três vezes seguidas. Corrija a causa e toque em *Reiniciar no modo normal*. |
 | T8-C3: a porta USB não aparece | Ponha a chave em **ON** e vire o conector USB-C. Troque o cabo se ele for só de carga. |
 | Super Mini: o Wi-Fi não conecta ou cai | A antena de muitas delas é ruim. Aproxime a placa do roteador e afaste a antena de metal e fios. Se não bastar, troque `WIFI_TX_POWER` por `WIFI_POWER_5dBm`. |
-| Placas C3: tela apagada | Confira o fio 3 no 3,3 V e o G no GND, e depois os fios R, DC, C e D. |
+| Placas C3: tela apagada | Confira o fio 3 (cinza) no 3,3 V e o G (vermelho) no GND, e depois os fios R, DC, C e D. |
 | "PSRAM DESLIGADA" na tela | Só na placa original: na Arduino IDE, ponha *PSRAM* em *Enabled* e grave de novo. |
 | Reinício sem fim, sem Bluetooth | Grave o firmware por cabo; as configurações são mantidas. Se não bastar, grave uma vez com *Erase All Flash Before Sketch Upload* ligado, que apaga tudo, e desligue a opção depois. |
 | A fita não acende | Confira a seta da fita, o GND em comum, a fonte e se *Fita ligada* está marcada. |
