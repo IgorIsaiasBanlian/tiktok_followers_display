@@ -7,6 +7,7 @@ Só para as placas com ESP32-C3. O firmware da placa original continua na 2.0.0.
 ### Novo
 - **ESP32-C3 Super Mini**, no mesmo programa do T8-C3. A placa escolhida na Arduino IDE define os pinos, o LED e a potência do Wi-Fi.
 - Página: reconhece a Super Mini, com demonstração em `?demo=mini`, e recusa a atualização compilada para a outra placa C3.
+- Página: ícone na aba do navegador e no atalho da tela inicial do celular, igual ao logotipo dela.
 
 ### Mudou
 - A pasta `tiktok_followers_t8c3` agora se chama `tiktok_followers_c3`.

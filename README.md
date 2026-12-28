@@ -507,6 +507,7 @@ Serviço `7a3c0000-5e1d-4b8a-9c2f-6d4e8b1a30f5`; características:
 │   └── partitions.csv                divisão da memória flash
 ├── docs/                             página de controle (GitHub Pages)
 │   ├── index.html
+│   ├── apple-touch-icon.png          ícone do atalho na tela inicial do celular
 │   └── sw.js                         faz a página abrir sem internet
 └── imagens/                          imagens deste README
 ```
