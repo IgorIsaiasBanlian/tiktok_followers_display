@@ -4,7 +4,7 @@
   página Web (Web Bluetooth) da versão original, hospedada, por exemplo, no GitHub Pages.
   O ESP32-C3 usa o Wi-Fi só para buscar o número de seguidores; toda a configuração é feita por Bluetooth.
 
-  O que o programa faz (versão 2.2.0): tudo o que a versão da placa original faz
+  O que o programa faz (versão 2.3.0): tudo o que a versão da placa original faz
     - mostra seguidores (lidos do TikTok), Diamantes (digitados na página) ou os dois alternando, em cada display;
     - personalização completa de cada tela (fontes, cores, fundo, imagens, animações GIF/vídeo, ícones, anéis, meta);
     - fita de LEDs endereçável (WS2812B, WS2811, NeoPixel) com efeitos e comemoração quando os números sobem;
@@ -169,13 +169,21 @@ extern "C" bool verifyRollbackLater() { return true; }
 #else
 #define DLOG(...) ((void)0)
 #endif
-#define FW_VERSION        "2.2.0"
+#define FW_VERSION        "2.3.0"
 #define PROTOCOL_VERSION  1
 
 // ----- Placa -----
 // 0 = pela opção escolhida em Ferramentas > Placa; 1 = LILYGO T8-C3; 2 = ESP32-C3 Super Mini
 #define PLACA             0
-#if PLACA == 2 || (PLACA == 0 && (defined(ARDUINO_MAKERGO_C3_SUPERMINI) || defined(ARDUINO_NOLOGO_ESP32C3_SUPER_MINI)))
+// ----- Ligação dos displays -----
+// 0 = a deste projeto (a tabela do começo do arquivo)
+// 1 = a do projeto Muse na ESP32-C3 Super Mini, para testar este projeto nela sem trocar nenhum fio. Mudam três pinos: R no 3, DC no 1 e CS do display 2
+//     no 0. Por isso a fita passa para o 20, e o botão S2 não existe: os pinos 2, 4 e 5 ficam sem uso, porque lá eles são do microfone.
+#define LIGACAO           0
+#if LIGACAO == 1 && PLACA == 1
+#error "LIGACAO 1 (projeto Muse) é só para a ESP32-C3 Super Mini. Para o T8-C3, use LIGACAO 0."
+#endif
+#if PLACA == 2 || LIGACAO == 1 || (PLACA == 0 && (defined(ARDUINO_MAKERGO_C3_SUPERMINI) || defined(ARDUINO_NOLOGO_ESP32C3_SUPER_MINI)))
 #define SUPER_MINI        1
 #else
 #define SUPER_MINI        0
@@ -184,33 +192,52 @@ extern "C" bool verifyRollbackLater() { return true; }
 // ----- Pinos comuns às duas placas -----
 #define PIN_SCK       6        // "C" na plaquinha do display. IO6 e IO7 são os pinos diretos do SPI do ESP32-C3
 #define PIN_MOSI      7        // "D"
-#define PIN_RST       4        // "R"
-#define PIN_DC        2        // "DC"
 #define PIN_CS_A     10        // "CS" do display 1
-#define PIN_STRIP     1        // dados da fita de LEDs
 #define PIN_S1        9        // botão S1: é o botão BOOT da placa
-#define PIN_S2        5        // botão S2 (opcional): ligue um botão entre o IO5 e o GND
 #define BTN_ACTIVE   LOW       // nível lido com o botão apertado (os botões ligam o pino ao GND)
 
-// ----- Pinos de cada placa -----
+// ----- Pinos de cada ligação -----
+#if LIGACAO == 1
+#define PIN_RST       3        // "R"
+#define PIN_DC        1        // "DC"
+#define PIN_CS_B      0        // "CS" do display 2
+#define PIN_STRIP    20        // dados da fita de LEDs
+#define PIN_S2       -1        // sem botão S2
+#define LIG_NAME     ", ligacao do Muse"
+#define LIG_JSON     "\"lig\":1,"
+#else
+#define PIN_RST       4        // "R"
+#define PIN_DC        2        // "DC"
+#if SUPER_MINI
+#define PIN_CS_B      3        // "CS" do display 2
+#else
+#define PIN_CS_B      8        // "CS" do display 2 (o resistor da placa mantém o display 2 quieto enquanto ela liga)
+#endif
+#define PIN_STRIP     1        // dados da fita de LEDs
+#define PIN_S2        5        // botão S2 (opcional): ligue um botão entre o IO5 e o GND
+#define LIG_NAME     ""
+#define LIG_JSON     ""
+#endif
+
+// ----- O que muda de placa para placa -----
 #if SUPER_MINI
 #define BOARD_ID     "smini"   // a página usa isto para mostrar os nomes dos pinos e as dicas da placa
-#define BOARD_NAME   "ESP32-C3 Super Mini"
-#define PIN_CS_B      3        // "CS" do display 2
+#define BOARD_NAME   "ESP32-C3 Super Mini" LIG_NAME
 #define PIN_LED1      8        // LED azul da placa
 #define LED1_ON      LOW       // ele acende em nível baixo
 #define WIFI_TX_POWER WIFI_POWER_8_5dBm     // a antena de muitas Super Mini não aguenta a potência normal: com mais que isto, há relatos de várias que não conectam
 #else
 #define BOARD_ID     "t8c3"
 #define BOARD_NAME   "LILYGO T8-C3"
-#define PIN_CS_B      8        // "CS" do display 2 (o resistor da placa mantém o display 2 quieto enquanto ela liga)
 #define PIN_LED1      3        // LED verde da placa
 #define LED1_ON      HIGH
 #define WIFI_TX_POWER WIFI_POWER_11dBm      // potência do Wi-Fi: menos picos de corrente e menos briga com o Bluetooth (WIFI_POWER_19_5dBm = máximo)
 #endif
 // Pinos que a página oferece para o CS do display 2 e para a fita. Ficam de fora DE PROPÓSITO: IO9 (botão BOOT), IO18 e IO19 (USB), IO21 (escreve
 // mensagens enquanto a placa liga, o que acenderia a fita ao acaso) e, no T8-C3, o IO0 (medição da bateria, com um capacitor que estraga o sinal).
-#if SUPER_MINI
+#if LIGACAO == 1
+static const int8_t FREE_PINS[] = {PIN_CS_B, PIN_STRIP, PIN_LED1};
+#elif SUPER_MINI
 static const int8_t FREE_PINS[] = {PIN_CS_B, PIN_STRIP, PIN_S2, PIN_LED1, 0, 20};
 #else
 static const int8_t FREE_PINS[] = {PIN_CS_B, PIN_STRIP, PIN_S2, PIN_LED1, 20};
@@ -375,6 +402,7 @@ static void cfgDefaults() {
   strcpy(cfg.url, "https://example.com/api/{u}");
 }
 static Preferences prefs;
+static bool ligChanged = false;                          // a ligação dos displays (LIGACAO) mudou desde a última gravação
 static void cfgLoad() {
   cfgDefaults();
   prefs.begin("tkcfg", false);
@@ -385,6 +413,13 @@ static void cfgLoad() {
     if (!cs2Allowed(cfg.cs2)) cfg.cs2 = -1;
     if (cfg.iv < MIN_INTERVAL_S || cfg.iv > 86400) cfg.iv = DEFAULT_INTERVAL_S;
     if (cfg.bri < 10 || cfg.bri > 100) cfg.bri = 100;
+  }
+  // Os pinos escolhidos na página valem para uma ligação só. Se ela mudou, o CS do display 2 e a fita (em ledLoad) voltam ao padrão da ligação nova.
+  if (prefs.getUChar("lig", 0) != LIGACAO) {
+    ligChanged = true;
+    cfg.cs2 = DEFAULT_CS_B;
+    prefs.putBytes("g", &cfg, sizeof cfg);
+    prefs.putUChar("lig", LIGACAO);
   }
   prefs.end();
 }
@@ -2574,7 +2609,7 @@ static bool nameSet(const String& hex) {
 
 // ----- Mensagens para a página -----
 static String cfgJson() {
-  String j = "{\"t\":\"cfg\",\"v\":" + String(PROTOCOL_VERSION) + ",\"fw\":\"" FW_VERSION "\",\"bd\":\"" BOARD_ID "\",";
+  String j = "{\"t\":\"cfg\",\"v\":" + String(PROTOCOL_VERSION) + ",\"fw\":\"" FW_VERSION "\",\"bd\":\"" BOARD_ID "\"," LIG_JSON;
   j += "\"u\":\"" + textToHex(cfg.user) + "\",\"src\":" + String(cfg.src) + ",";
   j += "\"url\":\"" + textToHex(cfg.url) + "\",\"key\":\"" + textToHex(cfg.key) + "\",";
   j += "\"iv\":" + String((unsigned long)cfg.iv) + ",\"miniv\":" + String(MIN_INTERVAL_S) + ",\"man\":" + String((unsigned long)cfg.man) + ",";
@@ -2728,6 +2763,7 @@ static void ledLoad() {
     if (len == LED_V1_LEN) { tmp.ver = LED_VER; tmp.ma = 0; tmp.gm = 0; tmp.pad = 0; }      // veio da versão 1.x: mantém a fita exatamente como estava
     ledCfg = tmp;
   }
+  if (ligChanged) { ledCfg.pin = PIN_STRIP; ledCfg.en = 0; dirtyLed = true; }              // outra ligação dos displays: veja cfgLoad
   // Proteção 1: pino que hoje não é permitido (por exemplo, gravado por uma versão anterior): volta ao padrão e desliga a fita.
   if (!ledPinOk(ledCfg.pin)) { ledSafePin = 255; ledCfg.pin = PIN_STRIP; ledCfg.en = 0; dirtyLed = true; }
   // Proteção 2: a placa reiniciou nos primeiros segundos depois de começar a usar um pino novo (a tarefa dos LEDs deixa a marca "gp"
@@ -2800,7 +2836,7 @@ static bool ioApply(const String& k, const String& v) {
   if (k == "li") { if (x < 0 || x > 1) return false; ioCfg.li = (uint8_t)x; return true; }
   return false;
 }
-static bool pinFree(int p) { return p != cfg.cs2 && p != ledPinInUse && !(ledCfg.en && !safeMode && ledCfg.pin == p); }
+static bool pinFree(int p) { return p >= 0 && p != cfg.cs2 && p != ledPinInUse && !(ledCfg.en && !safeMode && ledCfg.pin == p); }
 static String ioJson() {
   String j = "{\"t\":\"io\",\"s1s\":" + String(ioCfg.s1s) + ",\"s1l\":" + String(ioCfg.s1l) + ",\"s2s\":" + String(ioCfg.s2s) + ",\"s2l\":" + String(ioCfg.s2l);
   j += ",\"l1\":" + String(ioCfg.l1) + ",\"li\":" + String(ioCfg.li);
@@ -3748,7 +3784,7 @@ static void doAction(uint8_t a) {
     default: break;
   }
 }
-struct Btn { uint8_t pin, n; bool on, armed, raw, down, used; uint32_t tRaw, tDown; };
+struct Btn { int8_t pin; uint8_t n; bool on, armed, raw, down, used; uint32_t tRaw, tDown; };
 static Btn btn[2] = {{PIN_S1, 1, false, false, false, false, false, 0, 0}, {PIN_S2, 2, false, false, false, false, false, 0, 0}};
 #define BTN_LONG_MS   800
 #define BTN_RESET_MS  10000                              // S1 (BOOT) sozinho, ou S1 + S2 juntos, por este tempo: volta ao login de fábrica
@@ -3758,7 +3794,7 @@ static void btnTick(uint32_t now) {
   static int shown = -1;
   for (int i = 0; i < 2; i++) {
     Btn& b = btn[i];
-    if (!pinFree(b.pin)) { b.on = false; b.down = false; continue; }                 // pad emprestado à fita ou ao display 2
+    if (!pinFree(b.pin)) { b.on = false; b.down = false; continue; }                 // pino emprestado à fita ou ao display 2, ou botão que não existe
     if (!b.on) { pinMode(b.pin, INPUT_PULLUP); b.on = true; b.armed = b.raw = b.down = false; b.tRaw = now; continue; }
     bool r = digitalRead(b.pin) == BTN_ACTIVE;
     if (r != b.raw) { b.raw = r; b.tRaw = now; }

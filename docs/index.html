@@ -547,7 +547,14 @@ BOARDS.smini = Object.assign({}, BOARDS.t8c3, { fw: '2.2.0', name: 'a ESP32-C3 S
   txLedPin: 'O normal é o IO1. A lista só tem os pinos livres da placa: os outros já são usados pelas telas, pelo botão BOOT ou pela placa ao ligar.',
   txCs: BOARDS.t8c3.tx.txCs.replace('IO8', 'IO3'), txIo: BOARDS.t8c3.tx.txIo.replace('LED verde', 'LED azul')
 }) });
-const boardOf = c => BOARDS[(c && c.bd) || 'orig'] || BOARDS.orig, board = () => boardOf(S.cfg);
+// A mesma Super Mini com os displays ligados como no projeto Muse (LIGACAO 1 no .ino; a placa manda "lig":1)
+BOARDS.muse = Object.assign({}, BOARDS.smini, { fw: '2.3.0', name: 'a ESP32-C3 Super Mini com a ligação do Muse', cs: 0, btn: {}, noS2: 1, names: { 0: 'IO0', 20: 'IO20', 8: 'IO8' }, tx: Object.assign({}, BOARDS.smini.tx, {
+  txLedPin: 'Com a ligação do projeto Muse, a fita vai no IO20, porque o IO1 é o DC das telas.',
+  txCs: BOARDS.t8c3.tx.txCs.replace('IO8', 'IO0'), txIo: 'O botão BOOT e o LED azul da placa. Escolha o que cada um faz. Com a ligação do projeto Muse não há botão S2.',
+  txIoHint: BOARDS.t8c3.tx.txIoHint.replace('BOOT e S2 acende', 'BOOT acende')
+}) });
+const boardKey = (bd, lig) => bd === 'smini' && +lig === 1 ? 'muse' : bd || 'orig';
+const boardOf = c => BOARDS[c ? boardKey(c.bd, c.lig) : 'orig'] || BOARDS.orig, board = () => boardOf(S.cfg);
 const pinName = p => board().names[p] || 'GPIO' + p;
 const fmtSize = n => n < 1048576 ? Math.round(n / 1024) + ' KB' : (n / 1048576).toFixed(1).replace('.', ',') + ' MB';
 const TX0 = {};                               // os textos originais, para voltar a eles ao conectar em outra placa
@@ -555,6 +562,7 @@ function applyBoard() {
   const b = board(); if (applyBoard.now === b) return; applyBoard.now = b;
   new Set(Object.values(BOARDS).flatMap(x => Object.keys(x.tx))).forEach(id => { const e = $(id); if (TX0[id] === undefined) TX0[id] = e.innerHTML; e.innerHTML = b.tx[id] || TX0[id]; });
   $('vidFps').value = b.fps;
+  ['inS2s', 'inS2l'].forEach(id => $(id).parentElement.classList.toggle('hide', !!b.noS2));
 }
 let DEMO = /[?&]demo\b/.test(location.search);
 
@@ -1450,7 +1458,7 @@ function renderIo() {
   const o = S.io, b = board(); $('ioCard').classList.toggle('hide', !o); if (!o) return;
   for (const id in IO_SEL) if (document.activeElement !== $(id)) $(id).value = o[IO_SEL[id]];
   $('swLi').checked = !!o.li;
-  const off = [[o.f1, b.b1, ['inS1s', 'inS1l']], [o.f2, 'o botão S2', ['inS2s', 'inS2l']], [o.f3, b.ledName, ['inL1']]].filter(x => { x[2].forEach(id => { $(id).disabled = !x[0]; }); return !x[0]; }).map(x => x[1]);
+  const off = [[o.f1, b.b1, ['inS1s', 'inS1l']], [o.f2 || b.noS2, 'o botão S2', ['inS2s', 'inS2l']], [o.f3, b.ledName, ['inL1']]].filter(x => { x[2].forEach(id => { $(id).disabled = !x[0]; }); return !x[0]; }).map(x => x[1]);
   $('ioBusy').classList.toggle('hide', !off.length); $('ioBusy').textContent = off.length ? 'Sem efeito agora: ' + off.join(' e ') + '. O ' + b.pin + ' está sendo usado pela fita de LEDs ou pelo display 2.' : '';
 }
 function bindIo() {
@@ -1715,14 +1723,15 @@ async function pickOta(f) {
   const buf = new Uint8Array(await f.arrayBuffer());
   if (buf.length < 65536 || buf[0] !== 0xE9) { info.textContent = 'Este arquivo não parece ser um programa para esta placa. Use o “.ino.bin” gerado pela Arduino IDE.'; return; }
   // Bytes 12 e 13: o chip para o qual o programa foi compilado. As duas placas com ESP32-C3 têm o mesmo chip: o que as separa é o texto "bd" que o firmware traz
-  const b = board(), m = /"fw":"([\d.]+)","bd":"(\w+)"/.exec(new TextDecoder('latin1').decode(buf)), other = m && BOARDS[m[2]] && BOARDS[m[2]] !== b ? BOARDS[m[2]] : null;
+  const b = board(), m = /"fw":"([\d.]+)","bd":"(\w+)",(?:"lig":(\d))?/.exec(new TextDecoder('latin1').decode(buf)), to = m && BOARDS[boardKey(m[2], m[3])], other = to && to !== b ? to : null;
+  const rewire = other && [other, b].every(x => x === BOARDS.smini || x === BOARDS.muse);       // a mesma placa, com os displays ligados em outros pinos: pode, mas com aviso
   if ((buf[12] | buf[13] << 8) !== b.chip) { info.textContent = 'Este programa foi feito para outra placa. Para esta, use o arquivo “' + b.bin + '”.'; return; }
-  if (other) { info.textContent = 'Este programa foi compilado para ' + other.name + ', e esta placa é ' + b.name + '. Na Arduino IDE, escolha a placa certa e exporte de novo.'; return; }
+  if (other && !rewire) { info.textContent = 'Este programa foi compilado para ' + other.name + ', e esta placa é ' + b.name + '. Na Arduino IDE, escolha a placa certa e exporte de novo.'; return; }
   const max = S.cfg && S.cfg.otamax;
   if (S.cfg && !S.cfg.ota) { info.textContent = 'O firmware atual da placa não tem OTA: grave por cabo uma vez.'; return; }
   if (max && buf.length > max) { info.textContent = 'Este arquivo é grande demais para a atualização da placa.'; return; }
   otaHash = toHex(await sha256(buf)); otaBin = buf;
-  info.textContent = f.name + ' · ' + (buf.length / 1024).toFixed(0) + ' KB · SHA-256 ' + otaHash.slice(0, 16) + '…'; $('btnOta').disabled = false;
+  info.textContent = f.name + ' · ' + (buf.length / 1024).toFixed(0) + ' KB · SHA-256 ' + otaHash.slice(0, 16) + '…' + (rewire ? ' Atenção: este programa é para ' + other.name + (other === BOARDS.smini ? ' com a ligação normal' : '') + '. As telas só funcionam depois de trocar os fios.' : ''); $('btnOta').disabled = false;
 }
 async function sendOta() {
   if (!otaBin || otaRun) return;

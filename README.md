@@ -13,7 +13,7 @@ Mostra o número de seguidores de um perfil do TikTok em **dois displays redondo
 Criado por **Igor Isaias Banlian**, com a ajuda do **Claude Sonnet 5.5** e do **Claude Opus 5.6**. Licença: [GNU GPL v3](#licença).
 
 > [!NOTE]
-> Versões atuais: **2.0.0** para a placa original e **2.2.0** para as placas com ESP32-C3. As mudanças de cada versão estão em [CHANGELOG.md](CHANGELOG.md), e o que já foi testado, em [Estado dos testes](#estado-dos-testes).
+> Versões atuais: **2.0.0** para a placa original e **2.3.0** para as placas com ESP32-C3. As mudanças de cada versão estão em [CHANGELOG.md](CHANGELOG.md), e o que já foi testado, em [Estado dos testes](#estado-dos-testes).
 
 Do mesmo autor, para controlar fitas de LEDs: [led_web_control](https://github.com/IgorIsaiasBanlian/led_web_control) (Wi-Fi) e [led_ble_control](https://github.com/IgorIsaiasBanlian/led_ble_control) (Bluetooth).
 
@@ -370,6 +370,7 @@ A página cobre o uso normal. O que exige editar o código fica na seção `CONF
 | Opção | Padrão | Descrição |
 |---|---|---|
 | `PLACA` | `0` | Só nas placas C3: `0` = pela placa escolhida na Arduino IDE; `1` = T8-C3; `2` = Super Mini |
+| `LIGACAO` | `0` | Só na Super Mini: `1` = displays ligados como no projeto Muse (R no 3, DC no 1 e CS do display 2 no 0). A fita passa para o 20, e não há botão S2 |
 | `CPU_MHZ` | `240` (C3: `160`) | Velocidade do processador: 240 (só na original), 160 ou 80. Menos MHz, menos consumo |
 | `DEFAULT_CS_B` | `PIN_P20` (C3: `PIN_CS_B`) | Pino do CS do display 2 na primeira vez (depois vale o da página). `-1` = em paralelo com o display 1 |
 | `SPI_FREQ_HZ` | `30000000` | Velocidade dos displays. Se a imagem falhar, use `20000000` |
@@ -508,7 +509,7 @@ Serviço `7a3c0000-5e1d-4b8a-9c2f-6d4e8b1a30f5`; características:
 - **Apagar tudo:** `factory r=HMAC(K,"factory|"+nonce)`.
 - **Situação (`stat`):** `err` é 1 sem Wi-Fi, 2 sem usuário ou URL, 3 rede, 4 HTTP, 5 sem o número, 6 memória, 7 bloqueio. `nx` são os segundos até a próxima leitura; `wr`, o motivo do Wi-Fi (1 senha, 2 rede não encontrada); `sm`, modo seguro; `rb`, atualização desfeita.
 - **Travamento (`crash`):** tarefa, motivo, endereço e *backtrace* do último *core dump*. `dclr` apaga.
-- **Placa (`cfg`):** `bd` é `t8c3` no T8-C3, `smini` na Super Mini e não existe na original. `csopt` são os pinos livres, `otamax` o maior firmware aceito e `rsv` a folga de espaço exigida ao enviar uma animação. Em `ready`, `win` diz quantos bytes podem ficar sem confirmação.
+- **Placa (`cfg`):** `bd` é `t8c3` no T8-C3, `smini` na Super Mini e não existe na original. `lig` é `1` com `LIGACAO 1`. `csopt` são os pinos livres, `otamax` o maior firmware aceito e `rsv` a folga de espaço exigida ao enviar uma animação. Em `ready`, `win` diz quantos bytes podem ficar sem confirmação.
 - Textos vão em hexadecimal; cores, como `rrggbb`.
 
 ## Estrutura do repositório
@@ -554,7 +555,7 @@ Serviço `7a3c0000-5e1d-4b8a-9c2f-6d4e8b1a30f5`; características:
 
 ### Firmware das placas C3
 
-**O firmware 2.2.0 ainda não rodou em um T8-C3 nem em uma Super Mini.** Os pinos do T8-C3 vêm do esquema elétrico oficial da LILYGO, e os da Super Mini, do pacote esp32 e de mapas de pinos publicados.
+**O firmware 2.3.0 ainda não rodou em um T8-C3 nem em uma Super Mini.** Os pinos do T8-C3 vêm do esquema elétrico oficial da LILYGO, e os da Super Mini, do pacote esp32 e de mapas de pinos publicados.
 
 | Item | PC | Placa |
 |---|---|---|
@@ -566,7 +567,7 @@ Serviço `7a3c0000-5e1d-4b8a-9c2f-6d4e8b1a30f5`; características:
 | Fita por I2S com DMA | codificação dos bits, de 1 a 200 LEDs | **a testar** |
 | Uma transmissão para os dois displays | | **a testar** |
 | Memória livre com Wi-Fi, Bluetooth e TikTok juntos | | a medir |
-| Página com o T8-C3 e com a Super Mini | 32 verificações, com placa simulada | **a testar** |
+| Página com o T8-C3 e com a Super Mini, nas duas ligações | 44 verificações, com placa simulada | **a testar** |
 
 ## Autoria
 

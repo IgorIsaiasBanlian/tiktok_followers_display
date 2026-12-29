@@ -1,5 +1,13 @@
 # Histórico de versões
 
+## 2.3.0 (28/12/2026)
+
+Só para a ESP32-C3 Super Mini. Nas outras placas, nada muda.
+
+### Novo
+- Opção `LIGACAO 1`: usa os displays ligados como no projeto Muse, sem trocar nenhum fio. Ao mudar de ligação, o pino do CS do display 2 e o da fita voltam sozinhos ao padrão da ligação nova.
+- Página: reconhece essa ligação, mostra os pinos dela e avisa quando o arquivo de atualização é para a outra.
+
 ## 2.2.0 (27/12/2026)
 
 Só para as placas com ESP32-C3. O firmware da placa original continua na 2.0.0.
